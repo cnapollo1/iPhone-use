@@ -405,6 +405,15 @@ final class DeviceRegistry {
                 // Bluetooth session may remain unchanged.
                 { ScreenCaptureManager.shared.all.first { $0.id == id }?.size }
             },
+            screenFrame: screenID.map { id in
+                {
+                    guard
+                        let snapshot = ScreenCaptureManager.shared.all.first(where: { $0.id == id })?
+                            .observationFrame()
+                    else { return nil }
+                    return (snapshot.buffer, snapshot.sequence)
+                }
+            },
             inputIsAllowed: { [weak screen] in
                 let manager = ScreenCaptureManager.shared
                 guard let screen else { return screenID == nil && manager.permitsPointerAssociation }
@@ -554,7 +563,8 @@ final class DeviceRegistry {
         let input = input(for: host, screen: device.screen)
         guard
             !mode.reusesExisting || input.calibration?.matches(size) == true
-                || (input.calibration == nil && input.needsCalibration),
+                || (input.calibration == nil && input.needsCalibration)
+                || (input.usesVisualPointer && retry),
             input.isCurrentSession,
             let session = input.session,
             HIDPeripheral.shared.isReady(report: .relativeMouse, host: host, session: session)
@@ -606,6 +616,15 @@ final class DeviceRegistry {
                     !mode.reusesExisting || self.loadCalibration(host: host, screen: device.screen)
                         == input.calibration
                 else { throw DeviceError("pointer calibration changed before measurement; reload it first") }
+                if input.usesVisualPointer {
+                    guard input.verifyVisualPointer(isReady: { isReady(.relativeMouse) }) else {
+                        throw DeviceError("visual pointer verification failed")
+                    }
+                    result = .relative
+                    reused = true
+                    log("visual pointer verified for \(device.screen.name); no calibration needed")
+                    return
+                }
                 let measureRelative = {
                     try input.measureRelativePointer(
                         screenID: device.id, size: size, activity: activity, reuseExisting: mode.reusesExisting,

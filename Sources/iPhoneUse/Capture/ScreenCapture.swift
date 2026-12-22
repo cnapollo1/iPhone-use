@@ -600,6 +600,7 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
         var shouldReallowCaptureDevices = false
         var shouldRecoverEmptyDiscovery = false
         var shouldReconcilePendingSwitch = false
+        var unclaimedValeriaCandidates: [USBValeriaConfigurator.PinnedUSBDevice] = []
         var removedUSBEntries: [UInt64] = []
         var postSwitchChecks: [CaptureValeriaRecoveryTracker.ScheduledPostSwitchCheck] = []
         var sourcesSnapshot: [String: ScreenCaptureSource] = [:]
@@ -613,6 +614,14 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
             refreshLifecycle = lifecycleGeneration
             let topologyChanged = usbTopology != topology || usbEntries != currentEntries
             usbTopology = topology
+            if let devices = observed?.devices {
+                let mappedEntryIDs = Set(currentEntries.values)
+                for device in devices where !mappedEntryIDs.contains(device.registryEntryID) {
+                    if valeriaRecovery.claimUnclaimedValeriaAttempt(entryID: device.registryEntryID) {
+                        unclaimedValeriaCandidates.append(device)
+                    }
+                }
+            }
             let replacedAttachments = Set(sourceUSBEntries.compactMap { id, previous in
                 currentEntries[id].flatMap { $0 == previous ? nil : id }
             })
@@ -820,6 +829,10 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
         }
         if shouldRecoverEmptyDiscovery {
             CaptureValeriaRecoveryCoordinator.recoverEmptyDiscoveryIfNeeded(host: self)
+        }
+        if !unclaimedValeriaCandidates.isEmpty {
+            CaptureValeriaRecoveryCoordinator.activateUnclaimedDevicesIfNeeded(
+                host: self, candidates: unclaimedValeriaCandidates)
         }
         if shouldReconcilePendingSwitch {
             CaptureValeriaRecoveryCoordinator.reconcilePendingEmptyDiscoverySwitchIfNeeded(

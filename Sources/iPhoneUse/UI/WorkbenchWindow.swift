@@ -611,7 +611,8 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
         pageLabel.isHidden = state.pageCount <= 1
         pagePrevious.isEnabled = state.hasPreviousPage
         pageNext.isEnabled = state.hasNextPage
-        pageLabel.stringValue = "\(state.pageIndex + 1) / \(state.pageCount)"
+        pageLabel.stringValue = String(
+            format: t.pageIndicator, state.pageIndex + 1, state.pageCount, state.matching.count)
         canvasHint.isHidden = state.pageCount > 1
         updateActivity()
         let currentController = state.selectedID.flatMap { controllers[$0] }
@@ -1075,9 +1076,10 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
         let connectWidth = max(96, connect.requiredContentWidth)
         connect.frame = NSRect(x: cw - 24 - connectWidth, y: 39, width: connectWidth, height: 35)
         layoutControl.frame = NSRect(x: 24, y: 108, width: 134, height: 33)
-        pagePrevious.frame = NSRect(x: cw - 154, y: 108, width: 34, height: 33)
-        pageLabel.frame = NSRect(x: cw - 120, y: 115, width: 62, height: 20)
+        let pageWidth = max(62, ceil(pageLabel.fittingSize.width) + 4)
         pageNext.frame = NSRect(x: cw - 58, y: 108, width: 34, height: 33)
+        pageLabel.frame = NSRect(x: cw - 58 - 34 - 8 - pageWidth, y: 115, width: pageWidth, height: 20)
+        pagePrevious.frame = NSRect(x: pageLabel.frame.minX - 8 - 34, y: 108, width: 34, height: 33)
         scroll.frame = NSRect(x: 24, y: 156, width: cw - 48, height: max(260, canvas.bounds.height - 255))
         interactionHint.frame = NSRect(x: 26, y: scroll.frame.maxY + 18, width: cw - 52, height: 20)
         bottomNote.isHidden = h < 800

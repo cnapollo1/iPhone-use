@@ -273,7 +273,7 @@ enum USBValeriaConfigurator {
         if configurations.contains(where: { $0.value == currentConfiguration && $0.advertisesValeria }) {
             return nil
         }
-        return configurations.first(where: {
+        if let valeria = configurations.first(where: {
             $0.value != currentConfiguration
                 && $0.advertisesValeria
                 && $0.networkCapability == .carriesNetwork
@@ -281,6 +281,17 @@ enum USBValeriaConfigurator {
             ?? configurations.first(where: {
                 $0.value != currentConfiguration && $0.advertisesValeria
             })
+        {
+            return valeria
+        }
+        // Legacy iOS 17 screen capture configuration (no "Valeria" descriptor yet):
+        // "PTP + Apple Mobile Device" exposes the muxed screen stream without NCM.
+        return configurations.first(where: {
+            $0.value != currentConfiguration
+                && $0.networkCapability == .noNetwork
+                && ($0.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+                    .caseInsensitiveCompare("PTP + Apple Mobile Device") == .orderedSame
+        })
     }
 
     static func dormantValeriaConfigurationValue(

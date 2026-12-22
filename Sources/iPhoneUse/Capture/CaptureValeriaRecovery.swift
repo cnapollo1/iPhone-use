@@ -256,6 +256,10 @@ struct CaptureValeriaRecoveryTracker {
         return true
     }
 
+    mutating func claimUnclaimedValeriaAttempt(entryID: UInt64) -> Bool {
+        emptyDiscoveryAttemptedEntries.insert(entryID).inserted
+    }
+
     mutating func beginEmptyDiscovery() -> Bool {
         guard !emptyDiscoveryInFlight else { return false }
         emptyDiscoveryInFlight = true
@@ -877,6 +881,52 @@ enum CaptureValeriaRecoveryCoordinator {
                         delay: postSwitchRestoreDelay,
                         queryTopology: queryTopology,
                         restoreUSB: restoreUSB)
+                }
+            }
+        }
+    }
+
+    /// Activates dormant USB Valeria configuration for a newly attached iPhone that has no
+    /// discovered capture source yet, even while other devices are already streaming.
+    static func activateUnclaimedDevicesIfNeeded<Host: CaptureValeriaRecoveryHost>(
+        host: Host,
+        candidates: [USBValeriaConfigurator.PinnedUSBDevice],
+        queryTopology: @escaping USBTopologyProvider = USBValeriaConfigurator.currentIOSUSBTopology,
+        activateUSB: @escaping USBActivator = USBValeriaConfigurator.activateDormantValeriaConfiguration
+    ) {
+        guard !candidates.isEmpty else { return }
+        let expectedLifecycle: UInt64? = host.recoveryLock.withLock {
+            guard !host.isRecoveryStoppedLocked else { return nil }
+            return host.recoveryLifecycleGenerationLocked
+        }
+        guard let expectedLifecycle else { return }
+        host.recoveryQueue.async { [weak host] in
+            guard let host else { return }
+            for candidate in candidates {
+                let isEligible: () -> Bool = { [weak host] in
+                    guard let host else { return false }
+                    return withCurrentLifecycle(
+                        host: host, expectedLifecycle: expectedLifecycle, otherwise: false
+                    ) {
+                        let sources = host.recoverySourcesLocked
+                        return !sources.values.contains {
+                            $0.pinnedUSBDevice?.registryEntryID == candidate.registryEntryID
+                        }
+                    }
+                }
+                guard isEligible() else { continue }
+                let observation = queryTopology()
+                guard case .observed(let topology) = observation,
+                    topology.attachedEntryIDs.contains(candidate.registryEntryID)
+                else { continue }
+                let outcome = activateUSB(candidate.serial, false, candidate, isEligible)
+                switch outcome {
+                case .switched(let record):
+                    log("activated USB Valeria configuration for unclaimed device \(candidate.serial ?? "<unknown>") (\(record.previousConfiguration) -> \(record.requestedConfiguration))")
+                case .unconfirmedSwitch:
+                    log("USB Valeria configuration for unclaimed device \(candidate.serial ?? "<unknown>") set without confirmed readback")
+                case .blockedByActiveUSBNetwork, .blockedByUSBResourceShortage, .notActivated:
+                    break
                 }
             }
         }

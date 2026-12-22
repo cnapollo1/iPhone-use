@@ -1,3 +1,4 @@
+import CoreVideo
 import Foundation
 
 /// Turns taps, swipes and text into HID reports for one phone. Each phone has its own
@@ -42,15 +43,29 @@ final class DeviceInput {
     }
 
     var needsCalibration: Bool {
+        if usesVisualPointer { return false }
         if hasRejectedCalibration { return true }
         if calibrationRequired && calibration == nil { return true }
         if let calibration, let size = screenSize?() { return !calibration.matches(size) }
         return false
     }
 
+    /// MirrorUE-style closed-loop visual pointer tracking replaces the measured
+    /// relative gain curve when the host has no usable calibration (iOS 16).
+    var usesVisualPointer: Bool {
+        guard visualTracker != nil else { return false }
+        if hasRejectedCalibration { return true }
+        if let calibration {
+            if let size = screenSize?() { return !calibration.matches(size) }
+            return false
+        }
+        return calibrationRequired
+    }
+
     /// Press, motion and release stay on the same HID service for each mode.
     private var pointerReports: [ReportID] {
-        calibration != nil || calibrationRequired ? [.relativeMouse] : [.absolutePointer]
+        calibration != nil || calibrationRequired || usesVisualPointer
+            ? [.relativeMouse] : [.absolutePointer]
     }
 
     // Gesture state is confined to this queue. Only motion supersession is
@@ -82,13 +97,17 @@ final class DeviceInput {
     private let calibrationRequired: Bool
     private let calibrationFilePresent: Bool
     private let screenSize: (() -> CGSize?)?
+    private let screenFrame: (() -> VisualPointerTracker.FrameSnapshot?)?
+    private var visualTracker: VisualPointerTracker?
 
     /// A read-only snapshot for `/status`, including the curve actually loaded
     /// in memory so diagnostics do not infer it from potentially stale files.
     var pointerStatus: [String: Any] {
         let currentSize = screenSize?()
         let mode: String
-        if calibration != nil {
+        if usesVisualPointer {
+            mode = "visual-relative"
+        } else if calibration != nil {
             mode = "relative-calibrated"
         } else if calibrationRequired {
             mode = "calibration-unavailable"
@@ -129,7 +148,9 @@ final class DeviceInput {
     }
 
     private var coordinateMappingAvailable: Bool {
-        if isRetired || hasRejectedCalibration || !inputIsAllowed() { return false }
+        if isRetired || !inputIsAllowed() { return false }
+        if usesVisualPointer { return true }
+        if hasRejectedCalibration { return false }
         if calibrationRequired && calibration == nil { return false }
         if let calibration, let screenSize {
             guard let size = screenSize(), calibration.matches(size) else { return false }
@@ -147,6 +168,7 @@ final class DeviceInput {
         calibrationIsVerified: @escaping () -> Bool = { true },
         relativePointerOrientation: RelativePointerScreenMatcher.Orientation = .identity,
         screenSize: (() -> CGSize?)? = nil,
+        screenFrame: (() -> VisualPointerTracker.FrameSnapshot?)? = nil,
         inputIsAllowed: @escaping () -> Bool = { true },
         sleep: @escaping (TimeInterval) -> Void = Thread.sleep(forTimeInterval:),
         reportSender: ((ReportID, [UInt8]) -> Void)? = nil,
@@ -159,6 +181,8 @@ final class DeviceInput {
         self.calibrationFilePresent = calibrationFilePresent ?? calibrationRequired
         self.calibrationRejected = calibrationRejected
         self.screenSize = screenSize
+        self.screenFrame = screenFrame
+        self.visualTracker = nil
         self.inputIsAllowed = inputIsAllowed
         self.calibrationIsVerified = calibrationIsVerified
         self.relativePointerOrientation = relativePointerOrientation
@@ -178,6 +202,12 @@ final class DeviceInput {
             }
         }
         queue = DispatchQueue(label: "iphone-use.input.\(host)")
+        if let screenFrame {
+            self.visualTracker = VisualPointerTracker(
+                snapshotProvider: screenFrame,
+                sendRelative: { [weak self] dx, dy in self?.relative(dx, dy) }
+            )
+        }
     }
 
     /// Seconds between reports. BLE connection intervals are ~15-30 ms.
@@ -837,6 +867,18 @@ extension DeviceInput {
         backgroundSequence.advance()
     }
 
+    /// Verify that the MirrorUE-style visual pointer can observe and move the
+    /// AssistiveTouch pointer on this screen without a stored calibration.
+    func verifyVisualPointer(isReady: () -> Bool = { true }) -> Bool {
+        guard usesVisualPointer, let tracker = visualTracker else { return false }
+        return queue.sync {
+            try? requireIdlePointer()
+            guard windowDragging == false else { return false }
+            tracker.reset()
+            return tracker.verify(isReady: isReady)
+        }
+    }
+
     /// Relative mouse, for testing hosts that ignore the absolute pointer.
     func nudge(dx: Int, dy: Int, click: Bool) throws {
         if dx != 0 || dy != 0 || click { discardPendingMotion() }
@@ -982,7 +1024,14 @@ extension DeviceInput {
     /// Window and API share either native absolute reports or the host's measured
     /// relative curve. Never mix those motion modes within one input session.
     fileprivate func pointer(_ x: Double, _ y: Double, sequence: UInt64? = nil) {
-        if let calibration {
+        if usesVisualPointer, let tracker = visualTracker {
+            guard shouldContinueMotion(sequence) else { return }
+            if buttons != 0 {
+                _ = tracker.dragMove(x: x, y: y)
+            } else {
+                _ = tracker.position(x: x, y: y, isReady: { self.shouldContinueMotion(sequence) })
+            }
+        } else if let calibration {
             moveCalibratedPointer(x, y, calibration: calibration, sequence: sequence)
         } else {
             moveAbsolutePointer(x, y, sequence: sequence)
@@ -1098,6 +1147,7 @@ extension DeviceInput {
         estimatedPosition = nil
         relativeHomingReportIndex = 0
         lastTrackingMovement = nil
+        visualTracker?.reset()
     }
 
     fileprivate func requireIdlePointer() throws {
