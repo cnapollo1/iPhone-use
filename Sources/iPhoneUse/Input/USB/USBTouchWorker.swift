@@ -9,8 +9,90 @@ struct USBTouchWorkerCommand: Codable {
     var strokes: [USBKeyboardStroke]? = nil
 }
 
+protocol USBTouchWorkerSession: AnyObject {
+    var width: Int { get }
+    var height: Int { get }
+    var surface: UInt64 { get }
+    var keyboardSurface: UInt64? { get }
+    var supportsButtons: Bool { get }
+    var interrupted: () -> Bool { get set }
+    func execute(_ operation: String, points: [USBTouchPoint], duration: Double,
+                 strokes: [USBKeyboardStroke]?) throws
+    func tick() throws
+    func cancel()
+    func finish() throws
+}
+
+extension USBTouchSession: USBTouchWorkerSession {}
+extension UserspaceTouchSession: USBTouchWorkerSession {}
+
 enum USBTouchWorker {
     static let argument = "--usb-touch-worker"
+    static let userspaceArgument = "--usb-userspace-worker"
+
+    static func serve(_ session: USBTouchWorkerSession, physicalID: String) throws -> Int32 {
+        var released = false
+        session.interrupted = {
+            var state = pollfd(fd: STDIN_FILENO, events: Int16(POLLHUP), revents: 0)
+            return poll(&state, 1, 0) > 0 && state.revents & Int16(POLLHUP | POLLERR) != 0
+        }
+        defer {
+            if !released {
+                session.cancel()
+                if (try? session.finish()) != nil { emit(["event": "released"]) }
+            }
+        }
+        emit(["event": "ready", "physicalID": physicalID, "width": session.width,
+              "height": session.height, "surface": session.surface, "session": UUID().uuidString,
+              "keyboard": session.keyboardSurface != nil, "buttons": session.supportsButtons])
+        var pending = Data()
+        while true {
+            var pollFD = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN | POLLHUP), revents: 0)
+            let result = poll(&pollFD, 1, 30)
+            if result < 0 { if errno == EINTR { continue }; throw AXDTX.Failure("USB worker stdin poll failed") }
+            if result == 0 { try session.tick(); continue }
+            if pollFD.revents & Int16(POLLIN | POLLHUP) != 0 {
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                let count = Darwin.read(STDIN_FILENO, &buffer, buffer.count)
+                if count == 0 {
+                    try session.finish()
+                    released = true
+                    emit(["event": "released"])
+                    return 0
+                }
+                if count < 0 { if errno == EINTR { continue }; throw AXDTX.Failure("USB worker stdin closed") }
+                pending.append(contentsOf: buffer.prefix(count))
+                guard pending.count <= 256 * 1024 else { throw AXDTX.Failure("USB worker command exceeds limit") }
+                while let newline = pending.firstIndex(of: 10) {
+                    let line = Data(pending[..<newline]); pending.removeSubrange(...newline)
+                    let command = try JSONDecoder().decode(USBTouchWorkerCommand.self, from: line)
+                    do {
+                        try session.execute(command.operation, points: command.points, duration: command.duration, strokes: command.strokes)
+                        emit(acknowledgement(command, physicalID: physicalID))
+                    } catch {
+                        session.cancel()
+                        emit(["event": "error", "id": command.id.uuidString, "error": "\(error)",
+                              "mayHaveExecuted": true, "replayAllowed": false])
+                        throw error
+                    }
+                }
+            } else { throw AXDTX.Failure("USB worker stdin unavailable") }
+        }
+    }
+
+    static func runUserspace(physicalID: String, fallbackDisplay: (Int, Int)? = nil) -> Int32 {
+        signal(SIGPIPE, SIG_IGN)
+        var sessionPrepared = false
+        do {
+            let session = try UserspaceTouchSession(physicalID: physicalID, fallbackDisplay: fallbackDisplay)
+            sessionPrepared = true
+            return try serve(session, physicalID: physicalID)
+        } catch {
+            if !sessionPrepared { emit(["event": "unprepared", "physicalID": physicalID, "inputSent": false]) }
+            emit(USBPreparationFailure(error).workerEvent)
+            return 70
+        }
+    }
 
     static func emit(_ object: [String: Any]) {
         guard let bytes = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return }
@@ -47,53 +129,7 @@ enum USBTouchWorker {
                     control: connect("com.apple.coredevice.deviceinfo"), discovery: connect(USBTouchWire.hidService),
                     sender: connect(USBTouchWire.hidService), identifier: identifier, indigo: indigo)
                 sessionPrepared = true
-                session.interrupted = {
-                    var state = pollfd(fd: STDIN_FILENO, events: Int16(POLLHUP), revents: 0)
-                    return poll(&state, 1, 0) > 0 && state.revents & Int16(POLLHUP | POLLERR) != 0
-                }
-                var released = false
-                defer {
-                    if !released {
-                        session.cancel()
-                        if (try? session.finish()) != nil { emit(["event": "released"]) }
-                    }
-                }
-                emit(["event": "ready", "physicalID": physicalID, "width": session.width,
-                      "height": session.height, "surface": session.surface, "session": UUID().uuidString,
-                      "keyboard": session.keyboardSurface != nil, "buttons": session.supportsButtons])
-                var pending = Data()
-                while true {
-                    var pollFD = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN | POLLHUP), revents: 0)
-                    let result = poll(&pollFD, 1, 30)
-                    if result < 0 { if errno == EINTR { continue }; throw AXDTX.Failure("USB worker stdin poll failed") }
-                    if result == 0 { try session.tick(); continue }
-                    if pollFD.revents & Int16(POLLIN | POLLHUP) != 0 {
-                        var buffer = [UInt8](repeating: 0, count: 4096)
-                        let count = Darwin.read(STDIN_FILENO, &buffer, buffer.count)
-                        if count == 0 {
-                            try session.finish()
-                            released = true
-                            emit(["event": "released"])
-                            return
-                        }
-                        if count < 0 { if errno == EINTR { continue }; throw AXDTX.Failure("USB worker stdin closed") }
-                        pending.append(contentsOf: buffer.prefix(count))
-                        guard pending.count <= 256 * 1024 else { throw AXDTX.Failure("USB worker command exceeds limit") }
-                        while let newline = pending.firstIndex(of: 10) {
-                            let line = Data(pending[..<newline]); pending.removeSubrange(...newline)
-                            let command = try JSONDecoder().decode(USBTouchWorkerCommand.self, from: line)
-                            do {
-                                try session.execute(command.operation, points: command.points, duration: command.duration, strokes: command.strokes)
-                                emit(acknowledgement(command, physicalID: physicalID))
-                            } catch {
-                                session.cancel()
-                                emit(["event": "error", "id": command.id.uuidString, "error": "\(error)",
-                                      "mayHaveExecuted": true, "replayAllowed": false])
-                                throw error
-                            }
-                        }
-                    } else { throw AXDTX.Failure("USB worker stdin unavailable") }
-                }
+                _ = try serve(session, physicalID: physicalID)
             }
             return 0
         } catch {

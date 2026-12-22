@@ -368,7 +368,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
             self.content.updateUSBSetup(.cancelled)
         }
         content.connectionOverlay.onRetryUSB = { [weak self] finished in
-            guard let self, self.lastKnownDevice != nil, self.controlView.selectedBackend == .usb else {
+            guard let self, self.lastKnownDevice != nil, self.controlView.selectedBackend.isUSB else {
                 finished(); return
             }
             self.content.showBackendSelectionFailure(nil)
@@ -460,7 +460,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
 
     private func beginUSBSetup() {
         guard setupDownload == nil, !installingDDI, !awaitingUSBReadiness,
-              let device = lastKnownDevice, device.id == deviceID, controlView.selectedBackend == .usb,
+              let device = lastKnownDevice, device.id == deviceID, controlView.selectedBackend.isUSB,
               lastUSBPresentation?.offersUSBSetup == true,
               ScreenCaptureManager.shared.permitsPointerAssociation(for: device.screen),
               let executable = Bundle.main.executableURL else { return }
@@ -497,7 +497,7 @@ final class ControlWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func isCurrentUSBSetup(_ device: Device) -> Bool {
-        lastKnownDevice?.screen === device.screen && controlView.selectedBackend == .usb
+        lastKnownDevice?.screen === device.screen && controlView.selectedBackend.isUSB
             && ScreenCaptureManager.shared.permitsPointerAssociation(for: device.screen)
     }
 

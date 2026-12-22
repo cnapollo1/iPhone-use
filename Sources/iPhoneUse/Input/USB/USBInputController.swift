@@ -110,8 +110,9 @@ final class USBInputController {
     }
     func input(_ device: Device) -> USBDeviceInput? {
         lock.withLock {
-            guard !stopped, selections[device.id]?.permits(.usb) == true, let input = entries[device.id],
-                  !input.isRetired, input.captureID == device.screen.associationIdentity else { return nil }
+            let backend = selections[device.id]?.backend ?? .ble
+            guard !stopped, backend.isUSB, selections[device.id]?.permits(backend) == true,
+                  let input = entries[device.id], !input.isRetired, input.matchesCapture(device.screen) else { return nil }
             return input
         }
     }
@@ -127,7 +128,7 @@ final class USBInputController {
             return true
         }
         guard checking else { throw USBInputFailure(.staleSession, "USB selection cancelled or superseded; no replay") }
-        if backend == .usb {
+        if backend.isUSB {
             do { try requireUSB(id) }
             catch let error as USBBackendCompatibility.Failure {
                 let code: USBInputFailure.Code
@@ -143,7 +144,7 @@ final class USBInputController {
         // child returns: identity may have changed while reading the device.
         func requireCurrentCapture() throws {
             guard ScreenCaptureManager.shared.isCurrent(device.screen),
-                  backend != .usb || ScreenCaptureManager.shared.permitsPointerAssociation(for: device.screen) else {
+                  !backend.isUSB || ScreenCaptureManager.shared.permitsPointerAssociation(for: device.screen) else {
                 throw USBInputFailure(.staleSession, StringsUSBControl.current.guidance(.identity))
             }
         }
@@ -185,7 +186,7 @@ final class USBInputController {
                 }
             }
             let bleReleased = DeviceRegistry.shared.releaseForBackendSwitch(device)
-            let input = backend == .usb ? USBDeviceInput(device: device) : nil
+            let input = backend.isUSB ? USBDeviceInput(device: device, backend: backend) : nil
             let accepted = lock.withLock { () -> Bool in
                 guard !stopped else { return false }
                 selections[device.id]?.finish(generation, released: usbReleased && bleReleased)
@@ -200,8 +201,11 @@ final class USBInputController {
         }
     }
     func refresh(_ device: Device) {
-        let allowed = lock.withLock { !stopped && selections[device.id]?.permits(.usb) == true }
-        guard allowed else { return }
+        let (allowed, selectedBackend) = lock.withLock { () -> (Bool, InputBackendKind) in
+            let backend = selections[device.id]?.backend ?? .ble
+            return (!stopped && backend.isUSB && selections[device.id]?.permits(backend) == true, backend)
+        }
+        guard allowed, selectedBackend.isUSB else { return }
         if let entry = input(device) { entry.validateCapture(); return }
         // Startup capture objects exist before physical/display identity is
         // confirmed. Wait without inspecting or latching a preparation failure.
@@ -209,14 +213,14 @@ final class USBInputController {
         // Launch selection also needs preflight, without blocking a 30Hz UI tick
         // or launching duplicate inspections before the first one completes.
         let generation = lock.withLock { () -> UUID? in
-            guard !stopped, selections[device.id]?.permits(.usb) == true,
+            guard !stopped, selections[device.id]?.permits(selectedBackend) == true,
                   refreshing.insert(device.id).inserted else { return nil }
             return selections[device.id]?.generation
         }
         guard let generation else { return }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             defer { _ = lock.withLock { refreshing.remove(device.id) } }
-            do { try select(.usb, device: device, expectedGeneration: generation) }
+            do { try select(selectedBackend, device: device, expectedGeneration: generation) }
             catch {
                 // An obsolete discovery result is not a failure of the saved
                 // USB choice. The next current verified capture may prepare;
@@ -251,7 +255,7 @@ final class USBInputController {
         // PhoneControlView is required to poll them into readiness.
         let devices = DeviceRegistry.shared.all()
         applyLaunchSelection(to: devices)
-        for device in devices where selected(device.id) == .usb {
+        for device in devices where selected(device.id).isUSB {
             refresh(device)
         }
         // One read-only inspection per capture lifetime, off AppKit/video paths.
@@ -296,8 +300,8 @@ final class USBInputController {
                     "detail": state.failure ?? "Releasing previous input session", "capabilities": [],
                     "sessionCurrent": false]
         }
-        guard state?.backend == .usb else { return ["backend": "ble"] }
-        return input(device)?.status ?? ["backend": "usb", "state": "preparing", "capabilities": []]
+        guard let backend = state?.backend, backend.isUSB else { return ["backend": "ble"] }
+        return input(device)?.status ?? ["backend": backend.rawValue, "state": "preparing", "capabilities": []]
     }
     /// Close admission first, then wait for transitions, preparation and every
     /// current/retiring worker's release/PING AND exit. A bounded timeout is a
@@ -336,7 +340,8 @@ final class USBInputController {
 }
 final class USBDeviceInput {
     let physicalID: String
-    let captureID: UUID
+    let backend: InputBackendKind
+    private(set) var captureID: UUID
     private weak var boundScreen: ScreenCaptureSession?
     private var screen: ScreenCaptureSession? { lock.withLock { boundScreen } }
     private let lock = NSLock()
@@ -372,7 +377,7 @@ final class USBDeviceInput {
         return lock.withLock {
             let alive = captureValid && !retired && readiness == .ready && client?.sessionID != nil
             let failure = retired ? nil : (preparationFailure ?? client?.error)
-            var result: [String: Any] = ["backend": "usb", "state": !captureValid ? "identityUnverified" : (alive ? "ready" : (failure?.readiness.rawValue ?? readiness.rawValue)),
+            var result: [String: Any] = ["backend": backend.rawValue, "state": !captureValid ? "identityUnverified" : (alive ? "ready" : (failure?.readiness.rawValue ?? readiness.rawValue)),
                     "capabilities": alive ? ["tap", "swipe", "drag"] + (client?.supportsKeyboard == true ? ["text", "key"] : []) + (client?.supportsButtons == true ? USBHardwareButton.allCases.map(\.rawValue) : []) : [],
                     "requiresCalibration": false, "sessionCurrent": alive, "detail": failure?.description ?? ""]
             if !captureValid { result["reason"] = USBPreparationFailure.Reason.identityMismatch.rawValue }
@@ -380,7 +385,8 @@ final class USBDeviceInput {
             return result
         }
     }
-    init(device: Device) {
+    init(device: Device, backend: InputBackendKind = .usb) {
+        self.backend = backend
         physicalID = device.id; captureID = device.screen.associationIdentity; boundScreen = device.screen
         queue = DispatchQueue(label: "iphone-use.usb-input.\(device.id)")
     }
@@ -399,7 +405,11 @@ final class USBDeviceInput {
                 do { usbUDID = try USBPhysicalIdentity.shared.udid(for: physicalID) }
                 catch { throw USBPreparationFailure(.identityMismatch, "USB physical identity unconfirmed: \(error)") }
                 guard screenValid else { throw USBPreparationFailure(.identityMismatch, "USB capture identity changed while resolving the device") }
-                let fresh = try USBTouchClient(physicalID: usbUDID)
+                if backend == .usbUserspace {
+                    try Self.ensureUserspaceDDI(usbUDID)
+                }
+                let expectedDisplay = backend == .usbUserspace ? screen?.size.map { (Int($0.width.rounded()), Int($0.height.rounded())) } : nil
+                let fresh = try USBTouchClient(physicalID: usbUDID, workerArgument: backend == .usbUserspace ? USBTouchWorker.userspaceArgument : USBTouchWorker.argument, expectedDisplay: expectedDisplay)
                 // A failed capture/dimension check still owns a live worker;
                 // retain it for shutdown/transition release confirmation.
                 lock.withLock {
@@ -408,7 +418,8 @@ final class USBDeviceInput {
                 }
                 try fresh.waitUntilReady()
                 guard screenValid, let screen, let size = screen.size, let dimensions = fresh.dimensions,
-                      Self.captureMatchesDisplay(size, display: dimensions) else {
+                      Self.captureMatchesDisplay(size, display: dimensions)
+                        || (backend == .usbUserspace && Self.captureAspectMatchesDisplay(size, display: dimensions)) else {
                     fresh.close(); throw USBPreparationFailure(.identityMismatch, "USB display/capture identity or dimensions changed")
                 }
                 lock.withLock {
@@ -417,12 +428,38 @@ final class USBDeviceInput {
             } catch { fail(error) }
         }
     }
+    /// XS/iPhone devices publish Indigo/UniversalHID only after a personalized
+    /// DDI is mounted. Mount it through the app's native DDI setup path before
+    /// launching the userspace worker; an already mounted image is reused.
+    private static func ensureUserspaceDDI(_ usbUDID: String) throws {
+        guard let executable = Bundle.main.executableURL else {
+            throw USBPreparationFailure(.hostUnavailable, "Application executable unavailable")
+        }
+        let inspected = try DDIReviewClient(executable: executable).run(.inspect(usbUDID))
+        let report = try JSONDecoder().decode(NativeDDIInspection.Report.self, from: Data(inspected.json.utf8))
+        let mounted = report.mountedImages.contains {
+            $0.mountPath == "/System/Developer" && $0.isMounted && $0.imageType == "Personalized"
+        }
+        guard !mounted else { return }
+        let target = try JSONDecoder().decode(DDIFirstMount.Target.self, from: Data(inspected.json.utf8))
+        _ = try DDIDownload().prepareCached(productType: target.productType, progress: { _ in })
+        _ = try DDIFirstMount.install(executable: executable, target: target, progress: { _ in })
+    }
+    func matchesCapture(_ current: ScreenCaptureSession) -> Bool {
+        if backend == .usbUserspace {
+            return current.id == physicalID && current.displayIdentityConfirmed
+        }
+        return current.associationIdentity == captureID
+    }
     func validateCapture() {
         let manager = ScreenCaptureManager.shared
         guard let current = manager.all.first(where: {
-            $0.id == physicalID && $0.associationIdentity == captureID
+            $0.id == physicalID && (backend == .usbUserspace ? $0.displayIdentityConfirmed : $0.associationIdentity == captureID)
         }) else { retire(); return }
         let rebound = lock.withLock { () -> Bool in
+            if backend == .usbUserspace, captureID != current.associationIdentity {
+                captureID = current.associationIdentity
+            }
             guard boundScreen !== current else { return false }
             boundScreen = current
             return true
@@ -705,6 +742,16 @@ final class USBDeviceInput {
     private static func captureAxisMatchesDisplay(_ capture: Int, display: Int) -> Bool {
         guard capture > 0, display > 0 else { return false }
         return capture == display || (display % 2 == 1 && capture == display + 1)
+    }
+
+    /// Some devices report a Display Zoom logical mode from CoreDevice while
+    /// CoreMediaIO captures full native pixels (XS: 960x2079 vs 1126x2436).
+    /// Indigo coordinates are normalized, so an aspect-preserving scale is safe.
+    private static func captureAspectMatchesDisplay(_ capture: CGSize, display: (Int, Int)) -> Bool {
+        guard capture.width > 0, capture.height > 0, display.0 > 0, display.1 > 0 else { return false }
+        let captureAspect = Double(capture.width) / Double(capture.height)
+        let displayAspect = Double(display.0) / Double(display.1)
+        return abs(captureAspect - displayAspect) / displayAspect <= 0.01
     }
 }
 

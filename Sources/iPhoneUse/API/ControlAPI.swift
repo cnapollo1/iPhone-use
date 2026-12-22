@@ -61,7 +61,7 @@ enum ControlAPI {
                 return deviceList()
             case ("POST", "/input/backend"):
                 guard let raw = body["backend"] as? String, let backend = InputBackendKind(rawValue: raw) else {
-                    return .error("backend must be ble or usb")
+                    return .error("backend must be ble, usb or usb_userspace")
                 }
                 let device = try DeviceRegistry.shared.find(deviceQuery)
                 try USBInputController.shared.select(backend, device: device)
@@ -183,7 +183,7 @@ enum ControlAPI {
                     $0.id == target.screen.id && $0.size != nil
                 }
                 guard controlPaths.contains(request.path) else { return frameReady }
-                if USBInputController.shared.selected(target.id) == .usb {
+                if USBInputController.shared.selected(target.id).isUSB {
                     return frameReady && USBInputController.shared.input(target)?.isReady == true
                 }
                 return frameReady && target.host != nil
@@ -340,7 +340,7 @@ enum ControlAPI {
 
     private static func tapTextPoint(_ id: String, _ x: Double, _ y: Double, _ hold: Double) throws {
         let device = try DeviceRegistry.shared.find(id)
-        if USBInputController.shared.selected(device.id) == .usb {
+        if USBInputController.shared.selected(device.id).isUSB {
             try usbInput(device).gesture("tap", points: [.init(x: x, y: y)], duration: hold)
             return
         }
@@ -357,7 +357,7 @@ enum ControlAPI {
         _ action: Action, body: [String: Any], deviceQuery: String?
     ) throws -> HTTPResponse {
         let device = try DeviceRegistry.shared.find(deviceQuery)
-        if USBInputController.shared.selected(device.id) == .usb {
+        if USBInputController.shared.selected(device.id).isUSB {
             let input = try usbInput(device)
             guard input.isReady else { throw USBInputFailure(.notReady, "USB input not ready; no Bluetooth fallback") }
             switch action {

@@ -266,10 +266,29 @@ enum USBValeriaConfigurator {
 
     /// Selects a dormant Valeria descriptor only when the active configuration lacks
     /// Valeria and another exposed configuration explicitly advertises it.
-    static func dormantValeriaConfiguration(
+    static func legacyScreenConfiguration(
         currentConfiguration: UInt8,
         configurations: [ConfigurationDescriptorInfo]
     ) -> ConfigurationDescriptorInfo? {
+        configurations.first(where: {
+            $0.value != currentConfiguration
+                && $0.networkCapability == .noNetwork
+                && ($0.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+                    .caseInsensitiveCompare("PTP + Apple Mobile Device") == .orderedSame
+        })
+    }
+
+    static func dormantValeriaConfiguration(
+        currentConfiguration: UInt8,
+        configurations: [ConfigurationDescriptorInfo],
+        preferLegacy: Bool = false
+    ) -> ConfigurationDescriptorInfo? {
+        if preferLegacy,
+            let legacy = legacyScreenConfiguration(
+                currentConfiguration: currentConfiguration, configurations: configurations)
+        {
+            return legacy
+        }
         if configurations.contains(where: { $0.value == currentConfiguration && $0.advertisesValeria }) {
             return nil
         }
@@ -286,12 +305,12 @@ enum USBValeriaConfigurator {
         }
         // Legacy iOS 17 screen capture configuration (no "Valeria" descriptor yet):
         // "PTP + Apple Mobile Device" exposes the muxed screen stream without NCM.
-        return configurations.first(where: {
-            $0.value != currentConfiguration
-                && $0.networkCapability == .noNetwork
-                && ($0.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
-                    .caseInsensitiveCompare("PTP + Apple Mobile Device") == .orderedSame
-        })
+        // Only use it when a caller explicitly requests the legacy fallback; otherwise
+        // leave devices that already expose a working configuration (for example the
+        // NCM configuration used by CMIO on newer iPhones) untouched.
+        guard preferLegacy else { return nil }
+        return legacyScreenConfiguration(
+            currentConfiguration: currentConfiguration, configurations: configurations)
     }
 
     static func dormantValeriaConfigurationValue(
@@ -802,7 +821,7 @@ enum USBValeriaConfigurator {
 
     /// Read-only registry snapshot; independent of the configuration mutation queue.
     static func readIOSUSBTopology() -> IOSUSBTopologyObservation {
-        guard let matching = IOServiceMatching(kIOUSBDeviceClassName) else {
+        guard let matching = IOServiceMatching("IOUSBHostDevice") else {
             return .unavailable
         }
         var iterator: io_iterator_t = 0
@@ -850,10 +869,46 @@ enum USBValeriaConfigurator {
         }
     }
 
+    static func activateDormantValeriaConfigurationWithLegacyFallback(
+        preferredSerial: String? = nil,
+        allowSingleIOSFallback: Bool = true,
+        pinnedSingleDevice: PinnedUSBDevice? = nil,
+        shouldProceed: () -> Bool = { true }
+    ) -> ActivationOutcome {
+        let first = activateDormantValeriaConfigurationInternal(
+            preferredSerial: preferredSerial,
+            allowSingleIOSFallback: allowSingleIOSFallback,
+            pinnedSingleDevice: pinnedSingleDevice,
+            preferLegacy: false,
+            shouldProceed: shouldProceed)
+        guard case .notActivated = first else { return first }
+        return activateDormantValeriaConfigurationInternal(
+            preferredSerial: preferredSerial,
+            allowSingleIOSFallback: allowSingleIOSFallback,
+            pinnedSingleDevice: pinnedSingleDevice,
+            preferLegacy: true,
+            shouldProceed: shouldProceed)
+    }
+
     static func activateDormantValeriaConfiguration(
         preferredSerial: String? = nil,
         allowSingleIOSFallback: Bool = true,
         pinnedSingleDevice: PinnedUSBDevice? = nil,
+        shouldProceed: () -> Bool = { true }
+    ) -> ActivationOutcome {
+        activateDormantValeriaConfigurationInternal(
+            preferredSerial: preferredSerial,
+            allowSingleIOSFallback: allowSingleIOSFallback,
+            pinnedSingleDevice: pinnedSingleDevice,
+            preferLegacy: false,
+            shouldProceed: shouldProceed)
+    }
+
+    private static func activateDormantValeriaConfigurationInternal(
+        preferredSerial: String? = nil,
+        allowSingleIOSFallback: Bool = true,
+        pinnedSingleDevice: PinnedUSBDevice? = nil,
+        preferLegacy: Bool = false,
         shouldProceed: () -> Bool = { true }
     ) -> ActivationOutcome {
         queue.sync {
@@ -865,7 +920,7 @@ enum USBValeriaConfigurator {
                 log("USB Valeria activation skipped: switch ledger is not healthy")
                 return .notActivated
             }
-            guard let matching = IOServiceMatching(kIOUSBDeviceClassName) else {
+            guard let matching = IOServiceMatching("IOUSBHostDevice") else {
                 log("USB Valeria activation skipped: IOServiceMatching returned nil")
                 return .notActivated
             }
@@ -922,7 +977,9 @@ enum USBValeriaConfigurator {
             }
 
             return activateDormantValeriaOnServiceLocked(
-                service: services[selected], shouldProceed: shouldProceed)
+                service: services[selected],
+                preferLegacy: preferLegacy,
+                shouldProceed: shouldProceed)
         }
     }
 
@@ -1061,7 +1118,7 @@ enum USBValeriaConfigurator {
     private static func restoreEntryLocked(registryEntryID: UInt64) -> RestoreOutcome {
         guard ensureLedgerHealthyLocked() else { return .transientFailure }
         guard switchLedger.entry(for: registryEntryID) != nil else { return .notTracked }
-        guard let matching = IOServiceMatching(kIOUSBDeviceClassName) else {
+        guard let matching = IOServiceMatching("IOUSBHostDevice") else {
             return .transientFailure
         }
         var iterator: io_iterator_t = 0
@@ -1338,6 +1395,7 @@ enum USBValeriaConfigurator {
 
     private static func activateDormantValeriaOnServiceLocked(
         service: io_service_t,
+        preferLegacy: Bool,
         shouldProceed: () -> Bool
     ) -> ActivationOutcome {
         var entryID: UInt64 = 0
@@ -1394,6 +1452,7 @@ enum USBValeriaConfigurator {
                 session: session,
                 descriptors: descriptors,
                 allowPrimaryNetworkPreemption: allowTetherPreemption,
+                preferLegacy: preferLegacy,
                 inspectEnvironment: {
                     inspectHostAndDeviceNetworkEnvironment(of: service)
                 },
@@ -1763,6 +1822,7 @@ struct USBSwitchLedger {
         session: USBConfigDeviceSession,
         descriptors: [USBValeriaConfigurator.ConfigurationDescriptorInfo],
         allowPrimaryNetworkPreemption: Bool,
+        preferLegacy: Bool = false,
         inspectEnvironment: () -> (
             bsdState: USBValeriaConfigurator.DeviceBSDNetworkState,
             routes: USBValeriaConfigurator.HostNetworkRouteSnapshot?
@@ -1783,15 +1843,26 @@ struct USBSwitchLedger {
         }
         let precheckTarget: USBValeriaConfigurator.ConfigurationDescriptorInfo
         if precheckCurrent.advertisesValeria {
-            // The device is already on Valeria. Re-applying the same
-            // configuration is not a transport reset and can tear down
-            // CoreFoundation run-loop state in the native USB stack.
-            log(
-                "USB Valeria activation skipped for entry 0x\(String(session.registryEntryID, radix: 16)): current configuration \(initialConfig) already advertises Valeria"
-            )
-            return .notActivated
+            if preferLegacy,
+                let legacy = USBValeriaConfigurator.legacyScreenConfiguration(
+                    currentConfiguration: initialConfig, configurations: descriptors)
+            {
+                log(
+                    "USB legacy screen capture fallback for entry 0x\(String(session.registryEntryID, radix: 16)): configuration \(initialConfig) -> \(legacy.value)"
+                )
+                precheckTarget = legacy
+            } else {
+                // The device is already on Valeria. Re-applying the same
+                // configuration is not a transport reset and can tear down
+                // CoreFoundation run-loop state in the native USB stack.
+                log(
+                    "USB Valeria activation skipped for entry 0x\(String(session.registryEntryID, radix: 16)): current configuration \(initialConfig) already advertises Valeria"
+                )
+                return .notActivated
+            }
         } else if let dormant = USBValeriaConfigurator.dormantValeriaConfiguration(
-            currentConfiguration: initialConfig, configurations: descriptors)
+            currentConfiguration: initialConfig, configurations: descriptors,
+            preferLegacy: preferLegacy)
         {
             precheckTarget = dormant
         } else {
@@ -1831,9 +1902,17 @@ struct USBSwitchLedger {
         }
         let targetInfo: USBValeriaConfigurator.ConfigurationDescriptorInfo
         if activeInfo.advertisesValeria {
-            targetInfo = activeInfo
+            if preferLegacy,
+                let legacy = USBValeriaConfigurator.legacyScreenConfiguration(
+                    currentConfiguration: activeConfig, configurations: descriptors)
+            {
+                targetInfo = legacy
+            } else {
+                targetInfo = activeInfo
+            }
         } else if let dormant = USBValeriaConfigurator.dormantValeriaConfiguration(
-            currentConfiguration: activeConfig, configurations: descriptors)
+            currentConfiguration: activeConfig, configurations: descriptors,
+            preferLegacy: preferLegacy)
         {
             targetInfo = dormant
         } else {

@@ -17,7 +17,7 @@ final class ControlSidebar: NSView {
     var onBackendChange: ((InputBackendKind) -> Void)?
     private let backendSelector = NSPopUpButton(frame: .zero, pullsDown: false)
     func updateBackend(_ backend: InputBackendKind) {
-        backendSelector.selectItem(at: backend == .usb ? 1 : 0)
+        backendSelector.selectItem(at: backend == .usbUserspace ? 2 : (backend == .usb ? 1 : 0))
     }
     private var buttons: [ControlShortcut: NSButton] = [:]
     private var groupLabels: [NSTextField] = []
@@ -66,7 +66,7 @@ final class ControlSidebar: NSView {
         stack.spacing = 7
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
-        backendSelector.addItems(withTitles: ["Bluetooth", "USB Touch"])
+        backendSelector.addItems(withTitles: ["Bluetooth", "USB Touch", "USB Userspace"])
         backendSelector.target = self
         backendSelector.action = #selector(selectBackend(_:))
         backendSelector.setAccessibilityLabel("Input backend")
@@ -150,7 +150,11 @@ final class ControlSidebar: NSView {
     }
 
     @objc private func selectBackend(_ sender: NSPopUpButton) {
-        onBackendChange?(sender.indexOfSelectedItem == 1 ? .usb : .ble)
+        switch sender.indexOfSelectedItem {
+        case 1: onBackendChange?(.usb)
+        case 2: onBackendChange?(.usbUserspace)
+        default: onBackendChange?(.ble)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

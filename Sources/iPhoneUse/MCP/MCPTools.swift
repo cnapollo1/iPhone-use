@@ -18,7 +18,7 @@ enum MCPToolCatalog {
             tool("list_devices", table.toolListDevices, [:], readOnly: true),
             tool("set_input_backend", language == .zh ? "显式选择此设备的蓝牙或USB触控后端；USB失败不自动回退。"
                 : "Explicitly select Bluetooth or native USB touch for one device; no automatic fallback.",
-                ["device": device, "backend": ["type": "string", "enum": ["ble", "usb"]]], required: ["backend"]),
+                ["device": device, "backend": ["type": "string", "enum": ["ble", "usb", "usb_userspace"]]], required: ["backend"]),
             tool(
                 "screenshot", table.toolScreenshot, ["device": device, "include_image": includeImage], readOnly: true),
             tool("get_ax_tree", language == .zh
@@ -249,7 +249,7 @@ struct MCPToolRequest {
         switch name {
         case "set_input_backend":
             guard let backend = arguments["backend"] as? String, InputBackendKind(rawValue: backend) != nil else {
-                throw DeviceError("backend must be ble or usb")
+                throw DeviceError("backend must be ble, usb or usb_userspace")
             }
             return MCPToolRequest(path: "/input/backend", body: withDevice(["backend": backend], device))
         case "act":

@@ -77,11 +77,16 @@ final class USBTouchClient {
         return !closed && failure == nil && ready?["buttons"] as? Bool == true
     }
 
-    init(physicalID: String, executableURL: URL? = Bundle.main.executableURL) throws {
+    init(physicalID: String, executableURL: URL? = Bundle.main.executableURL,
+         workerArgument: String = USBTouchWorker.argument,
+         expectedDisplay: (Int, Int)? = nil) throws {
         self.physicalID = physicalID
         guard let executable = executableURL else { throw USBPreparationFailure(.hostUnavailable, "Application executable unavailable") }
         process.executableURL = executable
-        process.arguments = [USBTouchWorker.argument, physicalID]
+        process.arguments = [workerArgument, physicalID]
+        if workerArgument == USBTouchWorker.userspaceArgument, let expectedDisplay {
+            process.arguments?.append(contentsOf: [String(expectedDisplay.0), String(expectedDisplay.1)])
+        }
         process.standardInput = input; process.standardOutput = output; process.standardError = FileHandle.nullDevice
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             self?.receive(handle.availableData)

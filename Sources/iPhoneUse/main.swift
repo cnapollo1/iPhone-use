@@ -17,7 +17,8 @@ if CommandLine.arguments.dropFirst().first == "ddi" {
 
 do { ddiInputLease = try DDIInputAdmission.acquire(arguments: Array(CommandLine.arguments.dropFirst())) }
 catch {
-    if CommandLine.arguments.dropFirst().first == USBTouchWorker.argument {
+    let workerArgument = CommandLine.arguments.dropFirst().first
+    if workerArgument == USBTouchWorker.argument || workerArgument == USBTouchWorker.userspaceArgument {
         USBTouchWorker.emit(["event": "failed", "error": "\(error)", "replayAllowed": false])
     } else {
         FileHandle.standardError.write(Data("\(error)\n".utf8))
@@ -33,13 +34,22 @@ if CommandLine.arguments.dropFirst().first == DDIFirstMount.argument {
 }
 
 // Native USB control runs in this executable, isolated from AppKit/BLE/capture.
-if CommandLine.arguments.dropFirst().first == USBTouchWorker.argument {
-    guard CommandLine.arguments.count == 3 else { exit(64) }
+let usbWorkerArgument = CommandLine.arguments.dropFirst().first
+if usbWorkerArgument == USBTouchWorker.argument || usbWorkerArgument == USBTouchWorker.userspaceArgument {
+    let userspace = usbWorkerArgument == USBTouchWorker.userspaceArgument
+    guard CommandLine.arguments.count == 3 || (userspace && CommandLine.arguments.count == 5) else { exit(64) }
     let physicalID = CommandLine.arguments[2]
+    var fallbackDisplay: (Int, Int)?
+    if userspace, CommandLine.arguments.count == 5,
+       let width = Int(CommandLine.arguments[3]), let height = Int(CommandLine.arguments[4]), width > 0, height > 0 {
+        fallbackDisplay = (width, height)
+    }
     do {
         guard let ddiInputLease else { exit(78) }
         let lease = try ddiInputLease.deviceService(physicalID: physicalID, exclusive: false)
-        exit(withExtendedLifetime(lease) { USBTouchWorker.run(physicalID: physicalID) })
+        exit(withExtendedLifetime(lease) {
+            userspace ? USBTouchWorker.runUserspace(physicalID: physicalID, fallbackDisplay: fallbackDisplay) : USBTouchWorker.run(physicalID: physicalID)
+        })
     } catch {
         USBTouchWorker.emit(["event": "unprepared", "physicalID": physicalID, "inputSent": false])
         USBTouchWorker.emit(USBPreparationFailure(.unknown, String(describing: error)).workerEvent)

@@ -3,6 +3,9 @@ import Foundation
 /// Explicit choices override the version-based default for each full physical ID.
 enum InputBackendKind: String, Codable, CaseIterable {
     case ble, usb
+    case usbUserspace = "usb_userspace"
+
+    var isUSB: Bool { self == .usb || self == .usbUserspace }
 
     static func defaultForIOSVersion(_ version: String) -> Self {
         guard (try? USBBackendCompatibility.validate(version: version)) != nil else { return .ble }

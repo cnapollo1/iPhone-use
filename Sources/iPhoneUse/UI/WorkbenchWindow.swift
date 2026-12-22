@@ -235,7 +235,7 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
     private let help = WorkbenchStyle.label(size: 10, secondary: true)
     private let backendHelp = WorkbenchStyle.label(size: 10, secondary: true)
     private let backend = WorkbenchSegmentedControl(
-        labels: ["Bluetooth", "USB Touch"], trackingMode: .selectOne, target: nil, action: nil)
+        labels: ["Bluetooth", "USB Touch", "USB Userspace"], trackingMode: .selectOne, target: nil, action: nil)
     private let layoutControl = WorkbenchSegmentedControl(
         labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let connectionCount = WorkbenchStyle.label(size: 10, secondary: true)
@@ -605,7 +605,11 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
         let summary = zh ? "●  \(count) 台 USB 已连接" : "●  \(count) USB connected"
         connectionCount.stringValue = count > 0 && captureCount == 0
             ? summary + (zh ? " · 等待画面" : " · Waiting for capture") : summary
-        backend.selectedSegment = state.selected?.backend == .usb ? 1 : 0
+        switch state.selected?.backend ?? .ble {
+        case .ble: backend.selectedSegment = 0
+        case .usb: backend.selectedSegment = 1
+        case .usbUserspace: backend.selectedSegment = 2
+        }
         pagePrevious.isHidden = state.pageCount <= 1
         pageNext.isHidden = state.pageCount <= 1
         pageLabel.isHidden = state.pageCount <= 1
@@ -688,8 +692,17 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
     @objc private func changeLayout() { setLayout(layoutControl.selectedSegment == 1 ? .focus : .grid) }
     @objc private func changeBackend() {
         guard let id = state.selectedID, let controller = controllers[id] else { return }
-        controller.selectInputBackend(backend.selectedSegment == 1 ? .usb : .ble)
-        backend.selectedSegment = controller.controlView.selectedBackend == .usb ? 1 : 0
+        let selected: InputBackendKind = switch backend.selectedSegment {
+        case 1: .usb
+        case 2: .usbUserspace
+        default: .ble
+        }
+        controller.selectInputBackend(selected)
+        switch controller.controlView.selectedBackend {
+        case .ble: backend.selectedSegment = 0
+        case .usb: backend.selectedSegment = 1
+        case .usbUserspace: backend.selectedSegment = 2
+        }
     }
 
     private func renderPointerCheck() {
@@ -989,6 +1002,7 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
         pageNext.toolTip = zh ? "下一页设备" : "Next devices"
         backend.setLabel(zh ? "蓝牙" : "Bluetooth", forSegment: 0)
         backend.setLabel(zh ? "USB Touch · 实验性" : "USB Touch · Exp.", forSegment: 1)
+        backend.setLabel(zh ? "USB 用户态" : "USB Userspace", forSegment: 2)
         send.title = t.send
         paste.title = zh ? "手机端粘贴" : "Paste on phone"
         help.stringValue = t.pasteHint
@@ -1404,7 +1418,7 @@ private final class WorkbenchPhoneCard: WorkbenchSurface {
         let zh = AppLanguageStore.shared.language == .zh
         status.stringValue =
             device.connected
-            ? "♧ USB \(zh ? "画面" : "display")   \(device.backend == .usb ? "♧ USB Touch · \(zh ? "实验性" : "Experimental")" : (device.shortcuts.isEmpty ? (zh ? "• 输入待配置" : "• Input not ready") : (zh ? "ᛒ 蓝牙输入" : "ᛒ Bluetooth input")))"
+            ? "♧ USB \(zh ? "画面" : "display")   \(device.backend.isUSB ? "♧ \(device.backend == .usbUserspace ? (zh ? "USB 用户态" : "USB Userspace") : "USB Touch · \(zh ? "实验性" : "Experimental")")" : (device.shortcuts.isEmpty ? (zh ? "• 输入待配置" : "• Input not ready") : (zh ? "ᛒ 蓝牙输入" : "ᛒ Bluetooth input")))"
             : StringsWorkbench.current.disconnected
         status.textColor = device.shortcuts.isEmpty ? WorkbenchTheme.amber : WorkbenchTheme.muted
         screenshot.title = StringsWorkbench.current.screenshot

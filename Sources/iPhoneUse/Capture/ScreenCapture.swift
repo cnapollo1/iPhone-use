@@ -611,6 +611,7 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
         var sourcesSnapshot: [String: ScreenCaptureSource] = [:]
         var refreshLifecycle: UInt64 = 0
         var job: (UInt64, [String: ScreenCaptureSource])?
+        var unclaimedActivationWaiting = false
         let didRun = lock.withLock { () -> Bool in
             guard !isStopped, lifecycleGeneration == request.lifecycle,
                 request.revision > appliedRefreshRevision
@@ -622,30 +623,44 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
             let now = ProcessInfo.processInfo.systemUptime
             if let devices = observed?.devices {
                 let mappedEntryIDs = Set(currentEntries.values)
+                let failedEntryIDs = Set(currentEntries.compactMap { id, entryID in
+                    sources[id]?.lastError != nil ? entryID : nil
+                })
                 let attachedEntryIDs = Set(devices.map(\.registryEntryID))
                 unclaimedValeriaFirstSeen = unclaimedValeriaFirstSeen.filter {
                     attachedEntryIDs.contains($0.key)
                 }
                 let pendingUnclaimed = valeriaRecovery.unclaimedActivationIsPending(now: now)
-                for device in devices where !mappedEntryIDs.contains(device.registryEntryID) {
+                for device in devices {
+                    let needsActivation = !mappedEntryIDs.contains(device.registryEntryID)
+                        || failedEntryIDs.contains(device.registryEntryID)
+                    guard needsActivation else { continue }
                     if unclaimedValeriaFirstSeen[device.registryEntryID] == nil {
                         unclaimedValeriaFirstSeen[device.registryEntryID] = now
                     }
-                    guard !pendingUnclaimed,
-                        let firstSeen = unclaimedValeriaFirstSeen[device.registryEntryID],
+                    guard !pendingUnclaimed else {
+                        unclaimedActivationWaiting = true
+                        continue
+                    }
+                    guard let firstSeen = unclaimedValeriaFirstSeen[device.registryEntryID],
                         now - firstSeen >= Self.unclaimedValeriaActivationGrace
-                    else { continue }
+                    else {
+                        unclaimedActivationWaiting = true
+                        continue
+                    }
                     if valeriaRecovery.claimUnclaimedValeriaAttempt(entryID: device.registryEntryID) {
                         valeriaRecovery.beginPendingUnclaimedActivation(
                             entryID: device.registryEntryID,
                             serial: device.serial,
                             now: now)
                         unclaimedValeriaCandidates.append(device)
+                        unclaimedActivationWaiting = true
                         break
                     }
                 }
             }
             let unclaimedActivationPending = valeriaRecovery.unclaimedActivationIsPending(now: now)
+            if unclaimedActivationPending { unclaimedActivationWaiting = true }
             let replacedAttachments = Set(sourceUSBEntries.compactMap { id, previous in
                 currentEntries[id].flatMap { $0 == previous ? nil : id }
             })
@@ -725,7 +740,7 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
             // not create two AVCaptureSession inputs in the same discovery
             // pass: let the first source settle (first frame or a concrete
             // runtime error) before admitting its peer on the next refresh.
-            var mayCreateAnotherSource = !unclaimedActivationPending
+            var mayCreateAnotherSource = !unclaimedActivationWaiting
                 && (sources.isEmpty || sources.values.allSatisfy(\.startupSettled))
             for device in devices where sources[device.uniqueID] == nil {
                 guard mayCreateAnotherSource else { break }

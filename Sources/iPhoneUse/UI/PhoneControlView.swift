@@ -17,7 +17,7 @@ final class PhoneControlView: NSView {
     private var device: Device?
     private var input: DeviceInput?
     private var usbInput: USBDeviceInput?
-    private var usbSelected: Bool { binding.deviceID.map { USBInputController.shared.selected($0) == .usb } ?? false }
+    private var usbSelected: Bool { binding.deviceID.map { USBInputController.shared.selected($0).isUSB } ?? false }
     var selectedBackend: InputBackendKind {
         binding.deviceID.map { USBInputController.shared.selected($0) } ?? .ble
     }

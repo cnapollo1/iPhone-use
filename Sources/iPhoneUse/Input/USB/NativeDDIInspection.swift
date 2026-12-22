@@ -29,7 +29,7 @@ enum NativeDDIInspection {
         let inputSent = false
         let deviceMutation = false
     }
-    struct Report: Encodable {
+    struct Report: Codable {
         let physicalID: String
         let productType: String
         let productVersion: String
