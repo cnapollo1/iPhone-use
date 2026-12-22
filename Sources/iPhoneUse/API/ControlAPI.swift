@@ -129,6 +129,25 @@ enum ControlAPI {
                 return .json(["ok": true, "device": id, "text": match.text, "x": match.x, "y": match.y])
             case ("GET", "/screenshot"):
                 return try screenshot(request.query, deviceQuery: deviceQuery)
+            case ("GET", "/clipboard"), ("POST", "/clipboard"):
+                let device = try DeviceRegistry.shared.find(deviceQuery)
+                guard USBInputController.shared.selected(device.id).isUSB else {
+                    return .error("clipboard requires a USB control backend", status: 400)
+                }
+                let input = try usbInput(device)
+                guard input.isReady else {
+                    throw USBInputFailure(.notReady, "USB input not ready; no Bluetooth fallback")
+                }
+                if request.method == "POST" {
+                    guard let text = body["text"] as? String else {
+                        return .error("text is required")
+                    }
+                    try input.setClipboardText(text)
+                    return .json(["ok": true, "device": device.id, "text": text])
+                }
+                let text = try input.clipboardText()
+                let value: Any = text ?? NSNull()
+                return .json(["ok": true, "device": device.id, "text": value])
             default:
                 guard request.method == "POST", let action = Action(rawValue: request.path) else {
                     return .error("not found", status: 404)
@@ -174,7 +193,7 @@ enum ControlAPI {
         guard ProcessInfo.processInfo.systemUptime < deadline else { return }
         let screenPaths: Set<String> = ["/devices", "/status", "/", "/screenshot", "/ocr"]
         let controlPaths: Set<String> = [
-            "/move", "/tap", "/tap_text", "/swipe", "/type", "/key", "/home", "/power", "/volume_up", "/volume_down", "/nudge", "/act",
+            "/move", "/tap", "/tap_text", "/swipe", "/type", "/key", "/home", "/power", "/volume_up", "/volume_down", "/nudge", "/act", "/clipboard",
         ]
         guard screenPaths.contains(request.path) || controlPaths.contains(request.path) else { return }
         waitUntilReady(deadline: deadline) {

@@ -156,18 +156,34 @@ final class USBTouchClient {
             condition.broadcast()
         }
     }
+    @discardableResult
     func send(_ operation: String, points: [USBTouchPoint] = [], duration: Double = 0,
-              strokes: [USBKeyboardStroke]? = nil) throws {
-        try USBTouchRequest.validate(operation, points: points, duration: duration, strokes: strokes)
-        if operation == "keyboard", !supportsKeyboard {
-            throw USBInputFailure(.unsupported, "USB keyboard surface unavailable")
+              strokes: [USBKeyboardStroke]? = nil, text: String? = nil) throws -> [String: Any] {
+        switch operation {
+        case "paste":
+            guard let text, !text.isEmpty, points.isEmpty, duration == 0, strokes == nil else {
+                throw USBInputFailure(.unsupported, "Invalid USB paste request")
+            }
+            if !supportsKeyboard {
+                throw USBInputFailure(.unsupported, "USB keyboard surface unavailable")
+            }
+        case "clipboard_get", "clipboard_set":
+            guard points.isEmpty, duration == 0, strokes == nil,
+                  operation == "clipboard_get" ? text == nil : text != nil else {
+                throw USBInputFailure(.unsupported, "Invalid USB clipboard request")
+            }
+        default:
+            try USBTouchRequest.validate(operation, points: points, duration: duration, strokes: strokes)
+            if operation == "keyboard", !supportsKeyboard {
+                throw USBInputFailure(.unsupported, "USB keyboard surface unavailable")
+            }
+            if USBHardwareButton(rawValue: operation) != nil, !supportsButtons {
+                throw USBInputFailure(.unsupported, "USB Indigo button service unavailable")
+            }
         }
-        if USBHardwareButton(rawValue: operation) != nil, !supportsButtons {
-            throw USBInputFailure(.unsupported, "USB Indigo button service unavailable")
-        }
-        try commandLock.withLock {
+        return try commandLock.withLock {
             let id = UUID()
-            let command = USBTouchWorkerCommand(id: id, operation: operation, points: points, duration: duration, strokes: strokes)
+            let command = USBTouchWorkerCommand(id: id, operation: operation, points: points, duration: duration, strokes: strokes, text: text)
             let bytes = try JSONEncoder().encode(command) + Data([10])
             condition.lock()
             if closed || failure != nil {
@@ -193,7 +209,18 @@ final class USBTouchClient {
                 close()
                 throw USBInputFailure(.uncertain, message ?? "USB action acknowledgement missing", mayHaveExecuted: true)
             }
+            return reply ?? [:]
         }
+    }
+    func paste(_ text: String) throws {
+        try send("paste", text: text)
+    }
+    func clipboardText() throws -> String? {
+        let reply = try send("clipboard_get")
+        return reply["clipboardText"] as? String
+    }
+    func setClipboardText(_ text: String) throws {
+        try send("clipboard_set", text: text)
     }
     func close() {
         condition.lock()

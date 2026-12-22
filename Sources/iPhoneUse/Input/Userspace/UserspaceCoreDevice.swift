@@ -168,6 +168,61 @@ final class UserspaceKeyboardClient {
     }
 }
 
+final class UserspacePasteboardClient {
+    static let service = "com.apple.coredevice.pasteboardservice"
+    private static let general = "general"
+    private static let textUtis = ["public.utf8-plain-text", "public.plain-text", "public.text"]
+    private let xpc: USBRemoteXPC
+
+    init(rsd: UserspaceRsdClient) throws {
+        let stream = try rsd.openService(Self.service)
+        self.xpc = try USBRemoteXPC(socket: stream)
+    }
+
+    func setText(_ text: String) throws {
+        let bytes = Data(text.utf8)
+        var data: [String: USBXPCValue] = [:]
+        for uti in Self.textUtis {
+            data[uti] = .dictionary(["data": .data(bytes)])
+        }
+        let item: USBXPCValue = .dictionary([
+            "types": .array(Self.textUtis.map { .text($0) }),
+            "data": .dictionary(data),
+        ])
+        let reply = try xpc.request([
+            "command": .text("SET"),
+            "pasteboardName": .text(Self.general),
+            "items": .array([item]),
+            "sourceMetadata": .null,
+        ])
+        guard (reply["command"] as? String) == "SET_REPLY" else {
+            throw AXDTX.Failure("pasteboard SET unexpected reply")
+        }
+        // Let PasteboardServer publish the new change count before an immediate PULL.
+        Thread.sleep(forTimeInterval: 0.12)
+    }
+
+    func getText() throws -> String? {
+        let reply = try xpc.request([
+            "command": .text("PULL"),
+            "pasteboardName": .text(Self.general),
+            "dataPolicy": .dictionary(["promiseSecondary": .dictionary([:])]),
+        ])
+        let snapshot = (reply["pasteboard"] as? [String: Any]) ?? reply
+        guard let items = snapshot["items"] as? [Any] else { return nil }
+        for case let item as [String: Any] in items {
+            guard let data = item["data"] as? [String: Any] else { continue }
+            for uti in Self.textUtis {
+                if let entry = data[uti] as? [String: Any], let bytes = entry["data"] as? Data,
+                   let text = String(data: bytes, encoding: .utf8) {
+                    return text
+                }
+            }
+        }
+        return nil
+    }
+}
+
 /// User-space replacement for USBTouchSession: touch/buttons use Indigo and the
 /// keyboard uses UniversalHID, both reached through our own RSD/TCP stack.
 final class UserspaceTouchSession {
@@ -179,6 +234,7 @@ final class UserspaceTouchSession {
     private let rsd: UserspaceRsdClient
     private let indigo: UserspaceIndigoClient
     private let keyboardClient: UserspaceKeyboardClient?
+    private let pasteboard: UserspacePasteboardClient?
     private let control: USBRemoteXPC?
     private let fallbackDisplay: (Int, Int)
     private var contact: USBTouchContact!
@@ -213,6 +269,7 @@ final class UserspaceTouchSession {
         self.indigo = try UserspaceIndigoClient(rsd: rsd)
         let keyboardClient = try? UserspaceKeyboardClient(rsd: rsd)
         self.keyboardClient = keyboardClient
+        self.pasteboard = try? UserspacePasteboardClient(rsd: rsd)
         self.keyboardSurface = keyboardClient == nil ? nil : 1
         self.contact = USBTouchContact { [weak self] point, touching in
             try self?.sendTouch(point, touching: touching)
@@ -304,6 +361,32 @@ final class UserspaceTouchSession {
         buttons?.cancel()
         downSince = nil
         touchActive = false
+    }
+
+    func paste(_ text: String) throws {
+        guard let pasteboard else { throw AXDTX.Failure("USB pasteboard service unavailable") }
+        guard let keyboard else { throw AXDTX.Failure("USB keyboard surface unavailable for paste") }
+        guard keyboard.releaseConfirmed else {
+            throw AXDTX.Failure("USB keyboard release unconfirmed; reprepare required")
+        }
+        guard contact.point == nil, contact.releaseConfirmed else {
+            throw AXDTX.Failure("USB pointer busy or release unconfirmed")
+        }
+        try checkDisplay()
+        try pasteboard.setText(text)
+        let stroke = try USBKeyboardRequest.key("v", modifiers: ["command"])
+        try keyboard.press(stroke, interrupted: interrupted)
+        try indigo.ping()
+    }
+
+    func clipboardText() throws -> String? {
+        guard let pasteboard else { throw AXDTX.Failure("USB pasteboard service unavailable") }
+        return try pasteboard.getText()
+    }
+
+    func setClipboardText(_ text: String) throws {
+        guard let pasteboard else { throw AXDTX.Failure("USB pasteboard service unavailable") }
+        try pasteboard.setText(text)
     }
 
     func finish() throws {

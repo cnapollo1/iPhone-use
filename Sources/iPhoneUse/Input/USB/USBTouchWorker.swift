@@ -7,6 +7,7 @@ struct USBTouchWorkerCommand: Codable {
     let points: [USBTouchPoint]
     let duration: Double
     var strokes: [USBKeyboardStroke]? = nil
+    var text: String? = nil
 }
 
 protocol USBTouchWorkerSession: AnyObject {
@@ -18,9 +19,18 @@ protocol USBTouchWorkerSession: AnyObject {
     var interrupted: () -> Bool { get set }
     func execute(_ operation: String, points: [USBTouchPoint], duration: Double,
                  strokes: [USBKeyboardStroke]?) throws
+    func paste(_ text: String) throws
+    func clipboardText() throws -> String?
+    func setClipboardText(_ text: String) throws
     func tick() throws
     func cancel()
     func finish() throws
+}
+
+extension USBTouchWorkerSession {
+    func paste(_ text: String) throws { throw AXDTX.Failure("USB paste unsupported") }
+    func clipboardText() throws -> String? { throw AXDTX.Failure("USB clipboard unsupported") }
+    func setClipboardText(_ text: String) throws { throw AXDTX.Failure("USB clipboard unsupported") }
 }
 
 extension USBTouchSession: USBTouchWorkerSession {}
@@ -67,8 +77,34 @@ enum USBTouchWorker {
                     let line = Data(pending[..<newline]); pending.removeSubrange(...newline)
                     let command = try JSONDecoder().decode(USBTouchWorkerCommand.self, from: line)
                     do {
-                        try session.execute(command.operation, points: command.points, duration: command.duration, strokes: command.strokes)
-                        emit(acknowledgement(command, physicalID: physicalID))
+                        switch command.operation {
+                        case "paste":
+                            guard let text = command.text, !text.isEmpty, command.points.isEmpty,
+                                  command.duration == 0, command.strokes == nil else {
+                                throw AXDTX.Failure("Invalid USB paste request")
+                            }
+                            try session.paste(text)
+                            emit(acknowledgement(command, physicalID: physicalID))
+                        case "clipboard_get":
+                            guard command.points.isEmpty, command.duration == 0,
+                                  command.strokes == nil, command.text == nil else {
+                                throw AXDTX.Failure("Invalid USB clipboard request")
+                            }
+                            let text = try session.clipboardText()
+                            var ack = acknowledgement(command, physicalID: physicalID)
+                            ack["clipboardText"] = text ?? NSNull()
+                            emit(ack)
+                        case "clipboard_set":
+                            guard let text = command.text, command.points.isEmpty,
+                                  command.duration == 0, command.strokes == nil else {
+                                throw AXDTX.Failure("Invalid USB clipboard request")
+                            }
+                            try session.setClipboardText(text)
+                            emit(acknowledgement(command, physicalID: physicalID))
+                        default:
+                            try session.execute(command.operation, points: command.points, duration: command.duration, strokes: command.strokes)
+                            emit(acknowledgement(command, physicalID: physicalID))
+                        }
                     } catch {
                         session.cancel()
                         emit(["event": "error", "id": command.id.uuidString, "error": "\(error)",
@@ -102,7 +138,7 @@ enum USBTouchWorker {
     /// Used only after execute succeeds. These terminal operations already
     /// release touch/keys/buttons and PING; down/move still own a held contact.
     static func acknowledgement(_ command: USBTouchWorkerCommand, physicalID: String) -> [String: Any] {
-        let terminal = ["tap", "swipe", "up", "cancel", "keyboard"].contains(command.operation)
+        let terminal = ["tap", "swipe", "up", "cancel", "keyboard", "paste", "clipboard_get", "clipboard_set"].contains(command.operation)
             || USBHardwareButton(rawValue: command.operation) != nil
         return ["event": "ack", "id": command.id.uuidString, "physicalID": physicalID,
                 "inputReleased": terminal, "uiVerified": false]

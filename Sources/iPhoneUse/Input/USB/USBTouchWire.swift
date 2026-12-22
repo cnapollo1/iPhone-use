@@ -2,7 +2,7 @@ import Foundation
 
 // Protocol implementation written in Swift; no imported upstream Python code.
 indirect enum USBXPCValue {
-    case uint(UInt64), int(Int64), double(Double), bool(Bool), text(String), data(Data), uuid(UUID)
+    case uint(UInt64), int(Int64), double(Double), bool(Bool), text(String), data(Data), uuid(UUID), null
     case array([USBXPCValue]), dictionary([String: USBXPCValue])
 
     func encode() -> Data {
@@ -22,6 +22,8 @@ indirect enum USBXPCValue {
         case .uuid(let id):
             var bytes = id.uuid
             return tag(0xa000) + withUnsafeBytes(of: &bytes) { Data($0) }
+        case .null:
+            return tag(0x1000)
         case .array(let items):
             let body = tag(UInt64(items.count)) + items.reduce(Data()) { $0 + $1.encode() }
             return tag(0xe000) + tag(UInt64(body.count)) + body

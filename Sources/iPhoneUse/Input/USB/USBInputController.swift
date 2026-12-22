@@ -503,10 +503,10 @@ final class USBDeviceInput {
             return (motionGeneration, ticket)
         }
     }
-    private func withOperation(_ perform: (UInt64) throws -> Void) throws {
+    private func withOperation<T>(_ perform: (UInt64) throws -> T) throws -> T {
         let (generation, ticket) = try reserveOperation()
         defer { finishOperation(ticket) }
-        try queue.sync { try perform(generation) }
+        return try queue.sync { try perform(generation) }
     }
     private func finishOperation(_ ticket: UUID) { lock.withLock { admission.finishOperation(ticket) } }
     func gesture(_ operation: String, points: [USBTouchPoint], duration: Double) throws {
@@ -542,6 +542,33 @@ final class USBDeviceInput {
         return enqueueWindowInput(cost: 1, completion: completion) { try self.performButton(button, generation: $0) }
     }
     func type(_ request: TypeTextRequest, ocr: () -> USBKeyboardObservation?) throws {
+        if backend == .usbUserspace {
+            try withOperation { generation in
+                guard beginSynchronousInput(generation: generation) else {
+                    throw USBInputFailure(.staleSession, "USB keyboard session changed before dispatch")
+                }
+                defer { lock.withLock { synchronousGesture = false } }
+                let active = try current()
+                guard active.supportsKeyboard else {
+                    throw USBInputFailure(.unsupported, "USB keyboard surface unavailable")
+                }
+                do {
+                    for action in request.actions {
+                        try checkKeyboardSession(active, generation: generation)
+                        switch action {
+                        case .text(let text, _):
+                            if !text.isEmpty { try active.paste(text) }
+                        case .clipboard(let text):
+                            try active.paste(text)
+                        case .key(let name, let modifiers):
+                            let stroke = try USBKeyboardRequest.key(name, modifiers: modifiers)
+                            try active.send("keyboard", strokes: [stroke])
+                        }
+                    }
+                } catch { fail(error); throw error }
+            }
+            return
+        }
         try withOperation { generation in
             var dispatched = false
             do {
@@ -558,6 +585,26 @@ final class USBDeviceInput {
                 // remains input even if the next lease check sends nothing.
                 throw error.includingPriorInput(dispatched)
             }
+        }
+    }
+    func clipboardText() throws -> String? {
+        try withOperation { generation in
+            guard beginSynchronousInput(generation: generation) else {
+                throw USBInputFailure(.staleSession, "USB clipboard session changed before dispatch")
+            }
+            defer { lock.withLock { synchronousGesture = false } }
+            let active = try current()
+            do { return try active.clipboardText() } catch { fail(error); throw error }
+        }
+    }
+    func setClipboardText(_ text: String) throws {
+        try withOperation { generation in
+            guard beginSynchronousInput(generation: generation) else {
+                throw USBInputFailure(.staleSession, "USB clipboard session changed before dispatch")
+            }
+            defer { lock.withLock { synchronousGesture = false } }
+            let active = try current()
+            do { try active.setClipboardText(text) } catch { fail(error); throw error }
         }
     }
     func key(_ name: String, modifiers: [String]) throws {
