@@ -29,9 +29,11 @@ struct ControlImageLayout {
         else { return nil }
         let x = max(imageRect.minX, min(imageRect.maxX, point.x))
         let y = max(imageRect.minY, min(imageRect.maxY, point.y))
-        return CGPoint(
-            x: (x - imageRect.minX) / imageRect.width,
-            y: (imageRect.maxY - y) / imageRect.height)
+        // Floating-point subtraction at the clamped edge can yield 1.0000000000000002.
+        // USB touch validation requires exact fractions in 0...1.
+        let nx = max(0, min(1, (x - imageRect.minX) / imageRect.width))
+        let ny = max(0, min(1, (imageRect.maxY - y) / imageRect.height))
+        return CGPoint(x: nx, y: ny)
     }
 }
 

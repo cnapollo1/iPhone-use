@@ -627,7 +627,8 @@ final class USBDeviceInput {
         do { try active.send("keyboard", strokes: strokes) } catch { fail(error); throw error }
     }
     func scroll(at point: USBTouchPoint, delta: Double) {
-        guard delta.isFinite, abs(delta) > 0.0001, let token = wheelGate.begin() else { return }
+        guard (try? point.validate()) != nil,
+            delta.isFinite, abs(delta) > 0.0001, let token = wheelGate.begin() else { return }
         guard let (generation, operation) = try? reserveOperation() else { wheelGate.finish(token); return }
         queue.async { [self] in
             defer { wheelGate.finish(token); finishOperation(operation) }
@@ -655,6 +656,7 @@ final class USBDeviceInput {
         return true
     }
     func move(_ point: USBTouchPoint) {
+        guard (try? point.validate()) != nil else { return }
         let schedule = lock.withLock { () -> (UUID, UInt64)? in
             guard admission.held && !retired else { return nil }
             pendingMotion = point
@@ -673,6 +675,7 @@ final class USBDeviceInput {
         }
     }
     func up(_ point: USBTouchPoint) {
+        guard (try? point.validate()) != nil else { cancel(); return }
         let work = lock.withLock { () -> (UInt64, UUID)? in
             guard !retired, let ticket = admission.endWindow() else { return nil }
             pendingMotion = nil; motionScheduled = nil; return (motionGeneration, ticket)
