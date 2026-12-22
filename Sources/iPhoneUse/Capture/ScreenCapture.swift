@@ -239,6 +239,11 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
     private var associationIdentities = CaptureAssociationIdentity()
     private var sourceRecovery = CaptureSourceRecovery()
     private var valeriaRecovery = CaptureValeriaRecoveryTracker()
+    /// Let CoreMediaIO enumerate a newly attached phone before mutating its USB
+    /// configuration. Switching too eagerly (e.g. 13 Pro config 6 -> 7) races the
+    /// native assistant and can trigger an AVFoundation USB bus error.
+    private static let unclaimedValeriaActivationGrace: TimeInterval = 4.0
+    private var unclaimedValeriaFirstSeen: [UInt64: TimeInterval] = [:]
     private var startupReconciliationGate = CaptureStartupReconciliationGate()
     private var captureDiscoveryEnabled = false
     private var lifecycleGeneration: UInt64 = 0
@@ -614,14 +619,33 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
             refreshLifecycle = lifecycleGeneration
             let topologyChanged = usbTopology != topology || usbEntries != currentEntries
             usbTopology = topology
+            let now = ProcessInfo.processInfo.systemUptime
             if let devices = observed?.devices {
                 let mappedEntryIDs = Set(currentEntries.values)
+                let attachedEntryIDs = Set(devices.map(\.registryEntryID))
+                unclaimedValeriaFirstSeen = unclaimedValeriaFirstSeen.filter {
+                    attachedEntryIDs.contains($0.key)
+                }
+                let pendingUnclaimed = valeriaRecovery.unclaimedActivationIsPending(now: now)
                 for device in devices where !mappedEntryIDs.contains(device.registryEntryID) {
+                    if unclaimedValeriaFirstSeen[device.registryEntryID] == nil {
+                        unclaimedValeriaFirstSeen[device.registryEntryID] = now
+                    }
+                    guard !pendingUnclaimed,
+                        let firstSeen = unclaimedValeriaFirstSeen[device.registryEntryID],
+                        now - firstSeen >= Self.unclaimedValeriaActivationGrace
+                    else { continue }
                     if valeriaRecovery.claimUnclaimedValeriaAttempt(entryID: device.registryEntryID) {
+                        valeriaRecovery.beginPendingUnclaimedActivation(
+                            entryID: device.registryEntryID,
+                            serial: device.serial,
+                            now: now)
                         unclaimedValeriaCandidates.append(device)
+                        break
                     }
                 }
             }
+            let unclaimedActivationPending = valeriaRecovery.unclaimedActivationIsPending(now: now)
             let replacedAttachments = Set(sourceUSBEntries.compactMap { id, previous in
                 currentEntries[id].flatMap { $0 == previous ? nil : id }
             })
@@ -701,7 +725,8 @@ final class ScreenCaptureManager: CaptureValeriaRecoveryHost {
             // not create two AVCaptureSession inputs in the same discovery
             // pass: let the first source settle (first frame or a concrete
             // runtime error) before admitting its peer on the next refresh.
-            var mayCreateAnotherSource = sources.isEmpty || sources.values.allSatisfy(\.startupSettled)
+            var mayCreateAnotherSource = !unclaimedActivationPending
+                && (sources.isEmpty || sources.values.allSatisfy(\.startupSettled))
             for device in devices where sources[device.uniqueID] == nil {
                 guard mayCreateAnotherSource else { break }
                 let pinnedUSBDevice: USBValeriaConfigurator.PinnedUSBDevice? =

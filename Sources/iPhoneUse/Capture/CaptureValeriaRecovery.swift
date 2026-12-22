@@ -111,6 +111,12 @@ struct CaptureValeriaRecoveryTracker {
         let serial: String?
     }
 
+    struct PendingUnclaimedActivation: Equatable {
+        let entryID: UInt64
+        let serial: String?
+        let startedAt: TimeInterval
+    }
+
     struct RefreshSourceState: Equatable {
         let id: String
         let instanceID: UUID
@@ -135,6 +141,7 @@ struct CaptureValeriaRecoveryTracker {
     private(set) var emptyDiscoveryInFlight = false
     private(set) var emptyDiscoveryAttemptedEntries: Set<UInt64> = []
     private(set) var pendingEmptyDiscoverySwitch: PendingEmptyDiscoverySwitch?
+    private(set) var pendingUnclaimedActivation: PendingUnclaimedActivation?
     private(set) var pendingSwitchReconciliationInFlight = false
     private(set) var ambiguousPendingRollbackScheduledForEntryID: UInt64?
 
@@ -258,6 +265,29 @@ struct CaptureValeriaRecoveryTracker {
 
     mutating func claimUnclaimedValeriaAttempt(entryID: UInt64) -> Bool {
         emptyDiscoveryAttemptedEntries.insert(entryID).inserted
+    }
+
+    func unclaimedActivationIsPending(
+        now: TimeInterval, timeout: TimeInterval = 10.0
+    ) -> Bool {
+        guard let pending = pendingUnclaimedActivation else { return false }
+        if now - pending.startedAt >= timeout {
+            return false
+        }
+        return true
+    }
+
+    mutating func beginPendingUnclaimedActivation(
+        entryID: UInt64, serial: String?, now: TimeInterval
+    ) {
+        pendingUnclaimedActivation = PendingUnclaimedActivation(
+            entryID: entryID, serial: serial, startedAt: now)
+    }
+
+    mutating func clearPendingUnclaimedActivation(entryID: UInt64? = nil) {
+        guard let pending = pendingUnclaimedActivation else { return }
+        if let entryID, pending.entryID != entryID { return }
+        pendingUnclaimedActivation = nil
     }
 
     mutating func beginEmptyDiscovery() -> Bool {
@@ -465,6 +495,7 @@ struct CaptureValeriaRecoveryTracker {
         emptyDiscoveryAttemptedEntries.removeAll()
         pendingEmptyDiscoverySwitch = nil
         pendingSwitchReconciliationInFlight = false
+        pendingUnclaimedActivation = nil
         ambiguousPendingRollbackScheduledForEntryID = nil
         return switches
     }
@@ -888,11 +919,16 @@ enum CaptureValeriaRecoveryCoordinator {
 
     /// Activates dormant USB Valeria configuration for a newly attached iPhone that has no
     /// discovered capture source yet, even while other devices are already streaming.
+    /// Activation is serialized per refresh: each switch is followed by a short settle delay
+    /// before another device may be reconfigured, so concurrent USB re-enumeration cannot
+    /// scramble CoreMediaIO device/source mapping.
     static func activateUnclaimedDevicesIfNeeded<Host: CaptureValeriaRecoveryHost>(
         host: Host,
         candidates: [USBValeriaConfigurator.PinnedUSBDevice],
+        settleDelay: TimeInterval = 1.2,
         queryTopology: @escaping USBTopologyProvider = USBValeriaConfigurator.currentIOSUSBTopology,
-        activateUSB: @escaping USBActivator = USBValeriaConfigurator.activateDormantValeriaConfiguration
+        activateUSB: @escaping USBActivator = USBValeriaConfigurator.activateDormantValeriaConfiguration,
+        sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
     ) {
         guard !candidates.isEmpty else { return }
         let expectedLifecycle: UInt64? = host.recoveryLock.withLock {
@@ -902,7 +938,23 @@ enum CaptureValeriaRecoveryCoordinator {
         guard let expectedLifecycle else { return }
         host.recoveryQueue.async { [weak host] in
             guard let host else { return }
+            func clearPending(for entryID: UInt64) {
+                withCurrentLifecycle(
+                    host: host, expectedLifecycle: expectedLifecycle, otherwise: ()
+                ) {
+                    host.withValeriaTrackerLocked { tracker in
+                        tracker.clearPendingUnclaimedActivation(entryID: entryID)
+                    }
+                }
+            }
             for candidate in candidates {
+                var switched = false
+                defer {
+                    if switched, settleDelay.isFinite, settleDelay > 0 {
+                        sleep(settleDelay)
+                    }
+                    clearPending(for: candidate.registryEntryID)
+                }
                 let isEligible: () -> Bool = { [weak host] in
                     guard let host else { return false }
                     return withCurrentLifecycle(
@@ -922,8 +974,10 @@ enum CaptureValeriaRecoveryCoordinator {
                 let outcome = activateUSB(candidate.serial, false, candidate, isEligible)
                 switch outcome {
                 case .switched(let record):
+                    switched = true
                     log("activated USB Valeria configuration for unclaimed device \(candidate.serial ?? "<unknown>") (\(record.previousConfiguration) -> \(record.requestedConfiguration))")
                 case .unconfirmedSwitch:
+                    switched = true
                     log("USB Valeria configuration for unclaimed device \(candidate.serial ?? "<unknown>") set without confirmed readback")
                 case .blockedByActiveUSBNetwork, .blockedByUSBResourceShortage, .notActivated:
                     break
