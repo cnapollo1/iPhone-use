@@ -126,3 +126,12 @@ The current results and exact evidence limits are consolidated in
 [USB touch acceptance](USB_TOUCH_ACCEPTANCE.md); raw identifiers, logs, screenshots,
 payloads and source rollback records stay local. Continue on the existing feature
 branch and commit once per completed phase, not once per individual fix.
+
+## /act waiting controls
+
+`/act` and MCP `keyboard_sequence` support `wait_before` and `wait_after` on every action step.
+Values are seconds in `0...6`, are included in the 30-second `/act` wait budget, and are
+serialized with the step they belong to. `wait_before` runs before the action, `wait_after`
+runs after a successful action. Failed steps still report `failed_step`, `completed`, and the
+existing USB delivery metadata. This is useful for tap -> wait -> type, type -> wait -> key,
+or any other ordered control sequence without adding a separate delay step.

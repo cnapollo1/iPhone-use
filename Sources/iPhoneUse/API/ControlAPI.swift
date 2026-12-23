@@ -696,6 +696,14 @@ struct ActRequest {
                 else { throw DeviceError("Invalid key or modifiers") }
             default: break
             }
+            for key in ["wait_before", "wait_after"] {
+                if let raw = step[key] {
+                    guard let seconds = OCRRequest.number(raw), (0...6).contains(seconds) else {
+                        throw DeviceError("\(key) must be in 0...6 seconds")
+                    }
+                    waitBudget += seconds
+                }
+            }
             if type == "delay" || type == "wait_text" {
                 let raw = step[type == "delay" ? "seconds" : "timeout"] ?? (type == "delay" ? 0 : 6)
                 guard let seconds = OCRRequest.number(raw), (0...6).contains(seconds) else {
@@ -718,6 +726,9 @@ struct ActRequest {
         for (index, step) in steps.enumerated() {
             do {
                 let type = step["type"] as! String
+                if let before = (step["wait_before"] as? NSNumber)?.doubleValue, before > 0 {
+                    sleep(before)
+                }
                 if type == "delay" {
                     sleep((step["seconds"] as? NSNumber)?.doubleValue ?? 0)
                 } else if type == "wait_text" {
@@ -746,6 +757,9 @@ struct ActRequest {
                         return .json(failure, status: response.status)
                     }
                     priorInputDispatched = true
+                }
+                if let after = (step["wait_after"] as? NSNumber)?.doubleValue, after > 0 {
+                    sleep(after)
                 }
             } catch let error as USBInputFailure {
                 var failure = error.includingPriorInput(priorInputDispatched).json

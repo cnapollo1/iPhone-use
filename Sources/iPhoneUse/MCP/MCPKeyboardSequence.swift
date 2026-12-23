@@ -20,11 +20,12 @@ enum MCPKeyboardSequence {
         func step(_ properties: [String: Any], _ required: [String]) -> [String: Any] {
             ["type": "object", "additionalProperties": false, "properties": properties, "required": required]
         }
+        let waitControl: [String: Any] = ["wait_before": seconds, "wait_after": seconds]
         return [
             "type": "array", "minItems": 1, "maxItems": 16,
             "items": [
                 "oneOf": [
-                    step(text, ["text"]),
+                    step(text.merging(waitControl) { _, new in new }, ["text"]),
                     step(
                         [
                             "type": ["enum": ["key"]], "key": ["type": "string", "minLength": 1],
@@ -32,7 +33,7 @@ enum MCPKeyboardSequence {
                                 "type": "array",
                                 "items": ["type": "string", "enum": KeyboardMap.modifiers.keys.sorted()],
                             ],
-                        ], ["key"]),
+                        ].merging(waitControl) { _, new in new }, ["key"]),
                     step(["delay": seconds], ["delay"]),
                     step(["wait": seconds], ["wait"]),
                     step(["type": ["enum": ["delay", "wait"]], "seconds": seconds], ["type", "seconds"]),
@@ -72,6 +73,12 @@ enum MCPKeyboardSequence {
                 // shortcuts here would bypass USB's input-mode/preflight gate.
                 var body = step
                 body.removeValue(forKey: "type")
+                if let before = step["wait_before"] as? NSNumber, before.doubleValue > 0 {
+                    body["wait_before"] = before.doubleValue
+                }
+                if let after = step["wait_after"] as? NSNumber, after.doubleValue > 0 {
+                    body["wait_after"] = after.doubleValue
+                }
                 return [.request(MCPToolRequest(path: "/type", body: body))]
             }
             if let key = step["key"] as? String,
@@ -86,7 +93,14 @@ enum MCPKeyboardSequence {
                 guard KeyboardMap.modifierMask(for: modifiers) != nil else {
                     throw MCPServer.MCPError(table.kbUnknownModifier(label))
                 }
-                return [.request(MCPToolRequest(path: "/key", body: ["key": key, "modifiers": modifiers]))]
+                var body: [String: Any] = ["key": key, "modifiers": modifiers]
+                if let before = step["wait_before"] as? NSNumber, before.doubleValue > 0 {
+                    body["wait_before"] = before.doubleValue
+                }
+                if let after = step["wait_after"] as? NSNumber, after.doubleValue > 0 {
+                    body["wait_after"] = after.doubleValue
+                }
+                return [.request(MCPToolRequest(path: "/key", body: body))]
             }
             let rawDelay: Any?
             if Set(step.keys) == ["delay"] {
