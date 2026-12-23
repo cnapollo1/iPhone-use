@@ -135,9 +135,28 @@ enum MCPToolCatalog {
         let boolean: [String: Any] = ["type": "boolean"]
         let text: [String: Any] = ["type": "string", "minLength": 1]
         let edge: [String: Any] = ["type": "integer", "minimum": 1, "default": MCPServer.longEdge]
+        let waitSchema: [String: Any] = [
+            "anyOf": [
+                ["type": "number", "minimum": 0, "maximum": 6] as [String: Any],
+                [
+                    "type": "object", "additionalProperties": false,
+                    "properties": [
+                        "min": ["type": "number", "minimum": 0, "maximum": 6],
+                        "max": ["type": "number", "minimum": 0, "maximum": 6],
+                    ],
+                    "required": ["min", "max"],
+                ] as [String: Any],
+                [
+                    "type": "array", "minItems": 2, "maxItems": 2,
+                    "items": ["type": "number", "minimum": 0, "maximum": 6],
+                ] as [String: Any],
+            ]
+        ]
         func step(_ type: String, _ properties: [String: Any], _ required: [String] = []) -> [String: Any] {
             var properties = properties
             properties["type"] = ["type": "string", "enum": [type]]
+            properties["wait_before"] = waitSchema
+            properties["wait_after"] = waitSchema
             return [
                 "type": "object", "additionalProperties": false, "properties": properties,
                 "required": ["type"] + required,
@@ -171,7 +190,7 @@ enum MCPToolCatalog {
                     step("type", typing, ["text"]),
                     step("key", ["key": text, "modifiers": ["type": "array", "items": text]], ["key"]),
                     step("home", [:]), step("power", [:]), step("volume_up", [:]), step("volume_down", [:]),
-                    step("delay", ["seconds": ["type": "number", "minimum": 0, "maximum": 6]], ["seconds"]),
+                    step("delay", ["seconds": waitSchema], ["seconds"]),
                     step("wait_text", waiting, ["text"]),
                 ]
             ],
@@ -261,6 +280,9 @@ struct MCPToolRequest {
                         .body
                     translated["type"] = type
                     if type == "tap", let hold = step["hold"] { translated["hold"] = hold }
+                    for key in ["wait_before", "wait_after"] where step[key] != nil {
+                        translated[key] = step[key]
+                    }
                     return translated
                 }
                 var translated = step

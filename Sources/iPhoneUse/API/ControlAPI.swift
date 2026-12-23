@@ -653,6 +653,44 @@ struct TextTapRequest {
 struct ActRequest {
     let steps: [[String: Any]]
 
+    private struct WaitRange {
+        let min: TimeInterval
+        let max: TimeInterval
+
+        func sample() -> TimeInterval {
+            max > min ? Double.random(in: min...max) : min
+        }
+    }
+
+    private static func waitRange(_ raw: Any?, label: String, jitter: Bool) throws -> WaitRange? {
+        guard let raw else { return nil }
+        if let number = OCRRequest.number(raw) {
+            guard (0...6).contains(number) else {
+                throw DeviceError("\(label) must be in 0...6 seconds")
+            }
+            guard number > 0 else { return WaitRange(min: 0, max: 0) }
+            guard jitter else { return WaitRange(min: number, max: number) }
+            return WaitRange(min: number * 0.8, max: min(6, number * 1.2))
+        }
+        if let object = raw as? [String: Any],
+            let lo = OCRRequest.number(object["min"]), let hi = OCRRequest.number(object["max"])
+        {
+            guard (0...6).contains(lo), (0...6).contains(hi), lo <= hi else {
+                throw DeviceError("\(label) range must be in 0...6 seconds")
+            }
+            return WaitRange(min: lo, max: hi)
+        }
+        if let array = raw as? [Any], array.count == 2,
+            let lo = OCRRequest.number(array[0]), let hi = OCRRequest.number(array[1])
+        {
+            guard (0...6).contains(lo), (0...6).contains(hi), lo <= hi else {
+                throw DeviceError("\(label) range must be in 0...6 seconds")
+            }
+            return WaitRange(min: lo, max: hi)
+        }
+        throw DeviceError("\(label) must be seconds or {min,max}")
+    }
+
     init(_ body: [String: Any]) throws {
         guard let steps = body["steps"] as? [[String: Any]], (1...16).contains(steps.count) else {
             throw DeviceError("steps must contain 1...16 actions")
@@ -697,15 +735,16 @@ struct ActRequest {
             default: break
             }
             for key in ["wait_before", "wait_after"] {
-                if let raw = step[key] {
-                    guard let seconds = OCRRequest.number(raw), (0...6).contains(seconds) else {
-                        throw DeviceError("\(key) must be in 0...6 seconds")
-                    }
-                    waitBudget += seconds
+                if let range = try Self.waitRange(step[key], label: key, jitter: true) {
+                    waitBudget += range.max
                 }
             }
-            if type == "delay" || type == "wait_text" {
-                let raw = step[type == "delay" ? "seconds" : "timeout"] ?? (type == "delay" ? 0 : 6)
+            if type == "delay" {
+                let raw = step["seconds"] ?? 0
+                guard let range = try Self.waitRange(raw, label: "delay", jitter: false) else { continue }
+                waitBudget += range.max
+            } else if type == "wait_text" {
+                let raw = step["timeout"] ?? 6
                 guard let seconds = OCRRequest.number(raw), (0...6).contains(seconds) else {
                     throw DeviceError("delay/timeout must be in 0...6 seconds")
                 }
@@ -726,11 +765,15 @@ struct ActRequest {
         for (index, step) in steps.enumerated() {
             do {
                 let type = step["type"] as! String
-                if let before = (step["wait_before"] as? NSNumber)?.doubleValue, before > 0 {
-                    sleep(before)
+                if let wait = try Self.waitRange(step["wait_before"], label: "wait_before", jitter: true) {
+                    let seconds = wait.sample()
+                    if seconds > 0 { sleep(seconds) }
                 }
                 if type == "delay" {
-                    sleep((step["seconds"] as? NSNumber)?.doubleValue ?? 0)
+                    if let wait = try Self.waitRange(step["seconds"] ?? 0, label: "delay", jitter: false) {
+                        let seconds = wait.sample()
+                        if seconds > 0 { sleep(seconds) }
+                    }
                 } else if type == "wait_text" {
                     let match = try TextTapRequest(step)
                     let timeout = (step["timeout"] as? NSNumber)?.doubleValue ?? 6
@@ -758,8 +801,9 @@ struct ActRequest {
                     }
                     priorInputDispatched = true
                 }
-                if let after = (step["wait_after"] as? NSNumber)?.doubleValue, after > 0 {
-                    sleep(after)
+                if let wait = try Self.waitRange(step["wait_after"], label: "wait_after", jitter: true) {
+                    let seconds = wait.sample()
+                    if seconds > 0 { sleep(seconds) }
                 }
             } catch let error as USBInputFailure {
                 var failure = error.includingPriorInput(priorInputDispatched).json
