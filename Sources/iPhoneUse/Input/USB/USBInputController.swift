@@ -557,12 +557,21 @@ final class USBDeviceInput {
                         try checkKeyboardSession(active, generation: generation)
                         switch action {
                         case .text(let text, _):
-                            if !text.isEmpty { try active.paste(text) }
+                            let strokes = try USBKeyboardRequest.text(text, convertHanzi: true)
+                            for (index, stroke) in strokes.enumerated() {
+                                try checkKeyboardSession(active, generation: generation)
+                                try active.send("keyboard", strokes: [stroke])
+                                if index < strokes.count - 1 {
+                                    Thread.sleep(forTimeInterval: self.humanKeyDelay())
+                                }
+                            }
                         case .clipboard(let text):
                             try active.paste(text)
                         case .key(let name, let modifiers):
                             let stroke = try USBKeyboardRequest.key(name, modifiers: modifiers)
+                            try checkKeyboardSession(active, generation: generation)
                             try active.send("keyboard", strokes: [stroke])
+                            Thread.sleep(forTimeInterval: self.humanKeyDelay())
                         }
                     }
                 } catch { fail(error); throw error }
@@ -586,6 +595,16 @@ final class USBDeviceInput {
                 throw error.includingPriorInput(dispatched)
             }
         }
+    }
+    /// Randomized inter-key pauses so text entry is not a machine-speed burst.
+    /// `USBKeyboardState.press` already holds each key report ~75 ms; these
+    /// pauses add 35–110 ms, with an occasional 100–220 ms pause.
+    private func humanKeyDelay() -> TimeInterval {
+        let base = Double.random(in: 0.035...0.11)
+        if Double.random(in: 0..<1) < 0.07 {
+            return base + Double.random(in: 0.10...0.22)
+        }
+        return base
     }
     func clipboardText() throws -> String? {
         try withOperation { generation in
