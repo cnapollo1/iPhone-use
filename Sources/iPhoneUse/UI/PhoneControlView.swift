@@ -320,6 +320,14 @@ final class PhoneControlView: NSView {
     func performShortcut(_ shortcut: ControlShortcut) {
         refreshDevice()
         preemptBackgroundPointerMotion()
+        if shortcut == .stop {
+            performStopShortcut()
+            return
+        }
+        if shortcut.isClipboardAction {
+            performClipboardShortcut(shortcut)
+            return
+        }
         if usbSelected { performUSBShortcut(shortcut); return }
         guard canSendWindowInput, activeShortcut == nil, let input, shortcut.isAvailable(on: input) else { return }
         window?.makeFirstResponder(self)
@@ -406,9 +414,79 @@ final class PhoneControlView: NSView {
         }
     }
 
+    private func performStopShortcut() {
+        let hadActive = dragging || activeShortcut != nil || textDispatch != nil
+        if hadActive { cancelInteraction() } else { mousePosition.reset() }
+        activeShortcut = nil
+        textDispatch = nil
+        shortcutFeedback = (StringsUI.current.shortcutStopped, Date().addingTimeInterval(2))
+        updateShortcutState()
+    }
+
+    private func performClipboardShortcut(_ shortcut: ControlShortcut) {
+        refreshDevice()
+        guard usbSelected, canSendWindowInput, activeShortcut == nil,
+              let usbInput, usbInput.isReady,
+              usbInput.backend == .usbUserspace else {
+            shortcutFeedback = (StringsUI.current.shortcutNotReady, Date().addingTimeInterval(3))
+            updateShortcutState()
+            return
+        }
+        let macText = shortcut == .clipboardToPhone
+            ? NSPasteboard.general.string(forType: .string) : nil
+        if shortcut == .clipboardToPhone, (macText ?? "").isEmpty {
+            shortcutFeedback = (StringsUI.current.clipboardEmptyMac, Date().addingTimeInterval(3))
+            updateShortcutState()
+            return
+        }
+        window?.makeFirstResponder(self)
+        activeShortcut = shortcut
+        shortcutFeedback = nil
+        updateShortcutState()
+        let generation = binding.generation
+        shortcutQueue.async { [weak self] in
+            let feedback: String
+            do {
+                switch shortcut {
+                case .clipboardToMac:
+                    let text = try usbInput.clipboardText() ?? ""
+                    if text.isEmpty {
+                        feedback = StringsUI.current.clipboardEmptyPhone
+                    } else {
+                        DispatchQueue.main.async {
+                            let pasteboard = NSPasteboard.general
+                            pasteboard.clearContents()
+                            pasteboard.setString(text, forType: .string)
+                        }
+                        feedback = StringsUI.current.clipboardCopiedToMac
+                    }
+                case .clipboardToPhone:
+                    try usbInput.setClipboardText(macText ?? "")
+                    feedback = StringsUI.current.clipboardSentToPhone
+                default:
+                    feedback = StringsUI.current.shortcutFailed
+                }
+            } catch {
+                log("window clipboard shortcut \(shortcut.title) failed: \(error)")
+                feedback = StringsUI.current.shortcutFailed
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.binding.isCurrent(generation), self.usbInput === usbInput else { return }
+                self.activeShortcut = nil
+                self.shortcutFeedback = (feedback, Date().addingTimeInterval(3))
+                self.refreshDevice()
+            }
+        }
+    }
+
     private func performUSBShortcut(_ shortcut: ControlShortcut) {
         guard canSendWindowInput, activeShortcut == nil, let usbInput,
-              shortcut.isAvailableUSB(keyboardReady: usbInput.isKeyboardReady, buttonsReady: usbInput.isButtonsReady) else { return }
+              shortcut.isAvailableUSB(
+                  keyboardReady: usbInput.isKeyboardReady,
+                  buttonsReady: usbInput.isButtonsReady,
+                  clipboardReady: usbInput.backend == .usbUserspace && usbInput.isReady,
+                  inputReady: usbInput.isReady
+              ) else { return }
         window?.makeFirstResponder(self)
         // Share the native keyboard/button admission and expiry gate. Do not queue behind a held
         // pointer, cancel another action, or dispatch on the BLE shortcut queue.
@@ -431,9 +509,18 @@ final class PhoneControlView: NSView {
             }
         }
         let accepted: Bool
-        if let button = shortcut.usbButton { accepted = usbInput.buttonFromWindow(button, completion: completion) }
-        else if let key = shortcut.usbKey { accepted = usbInput.keyFromKeyboard(key.name, modifiers: key.modifiers, completion: completion) }
-        else { accepted = false }
+        if shortcut == .appSwitcher {
+            accepted = usbInput.appSwitcherFromWindow(completion: completion)
+        } else if let gesture = shortcut.usbGesture {
+            accepted = usbInput.gestureFromWindow(
+                gesture.operation, points: gesture.points, duration: gesture.duration, completion: completion)
+        } else if let button = shortcut.usbButton {
+            accepted = usbInput.buttonFromWindow(button, completion: completion)
+        } else if let key = shortcut.usbKey {
+            accepted = usbInput.keyFromKeyboard(key.name, modifiers: key.modifiers, completion: completion)
+        } else {
+            accepted = false
+        }
         if !accepted {
             activeShortcut = nil
             shortcutFeedback = (StringsUI.current.shortcutNotReady, Date().addingTimeInterval(3))
@@ -458,7 +545,12 @@ final class PhoneControlView: NSView {
         if let usbPresentation {
             if activeShortcut == nil {
                 available = Set(ControlShortcut.allCases.filter {
-                    $0.isAvailableUSB(keyboardReady: usbPresentation.keyboardReady, buttonsReady: usbPresentation.buttonsReady)
+                    $0.isAvailableUSB(
+                        keyboardReady: usbPresentation.keyboardReady,
+                        buttonsReady: usbPresentation.buttonsReady,
+                        clipboardReady: usbPresentation.clipboardReady,
+                        inputReady: usbInput?.isReady == true
+                    )
                 })
             }
             if let activeShortcut { status = table.sendingShortcut(activeShortcut.title) }

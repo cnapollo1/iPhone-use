@@ -60,14 +60,14 @@ final class UserspaceIndigoClient {
         self.xpc = try USBRemoteXPC(socket: stream)
     }
 
-    func sendDigitizer(x: Double, y: Double, eventType: UInt64) throws {
+    func sendDigitizer(x: Double, y: Double, eventType: UInt64, edge: UInt64 = 0) throws {
         guard x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else {
             throw AXDTX.Failure("Indigo coordinates must be fractions in 0...1")
         }
         let payload: [String: USBXPCValue] = [
             "pointOne": .dictionary(["x": .double(x), "y": .double(y)]),
             "eventType": .uint(eventType),
-            "edge": .uint(0),
+            "edge": .uint(edge),
             "target": .uint(0),
         ]
         try xpc.send([
@@ -241,6 +241,7 @@ final class UserspaceTouchSession {
     private var keyboard: USBKeyboardState?
     private var buttons: USBHardwareButtonState?
     private var touchActive = false
+    private var touchEdge: UInt64 = 0
     private var displayMaySleep = false
     private var lastDisplayCheck: TimeInterval = -.infinity
     private var downSince: TimeInterval?
@@ -307,15 +308,17 @@ final class UserspaceTouchSession {
         if touching {
             if !touchActive {
                 touchActive = true
-                try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 0)
+                touchEdge = point.y >= 0.98 ? 3 : 0
+                try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 0, edge: touchEdge)
                 Thread.sleep(forTimeInterval: 0.045)
-                try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 1)
+                try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 1, edge: touchEdge)
             } else {
-                try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 1)
+                try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 1, edge: touchEdge)
             }
         } else if touchActive {
             touchActive = false
-            try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 2)
+            try indigo.sendDigitizer(x: point.x, y: point.y, eventType: 2, edge: touchEdge)
+            touchEdge = 0
         }
     }
 
@@ -352,7 +355,7 @@ final class UserspaceTouchSession {
 
     func tick() throws {
         if !displayMaySleep || contact.point != nil { try validateHeldContact() }
-        if let point = contact.point { try contact.move(point) }
+        // Keep the contact stationary during holds; see USBTouchSession.tick().
     }
 
     func cancel() {

@@ -389,7 +389,14 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
         api.invoke = { [weak self] in self?.showInfo(.api) }
         send.invoke = { [weak self] in self?.sendText() }
         paste.invoke = { [weak self] in self?.perform(.paste) }
-        let shortcuts: [ControlShortcut] = [.home, .search, .power, .volumeDown, .volumeUp, .enter, .inputMethod]
+        let shortcuts: [ControlShortcut] = [
+            .home, .back, .appSwitcher,
+            .search, .power, .stop,
+            .selectAll, .copy, .cut,
+            .undo, .paste, .enter,
+            .inputMethod, .clipboardToMac, .clipboardToPhone,
+            .volumeDown, .volumeUp,
+        ]
         for shortcut in shortcuts {
             let button = WorkbenchActionButton()
             button.image = NSImage(systemSymbolName: shortcut.symbol, accessibilityDescription: nil)
@@ -1058,7 +1065,7 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
         let guidanceOffset = guidanceHeight > 0 ? max(0, guidanceHeight - 42) + 12 : 0
         let calibrationOffset: CGFloat = recalibrateButton.isHidden ? 0 : 42
         let controlsOffset = guidanceOffset + calibrationOffset
-        inspector.frame = NSRect(x: 0, y: 0, width: 312, height: max(930 + controlsOffset, inspectorScroll.bounds.height))
+        inspector.frame = NSRect(x: 0, y: 0, width: 312, height: max(1100 + controlsOffset, inspectorScroll.bounds.height))
         canvas.frame = NSRect(x: 232, y: 64, width: w - 544, height: h - 94)
         footer.frame = NSRect(x: 17, y: h - 24, width: w - 34, height: 18)
         workspace.frame = NSRect(x: 15, y: 48, width: 202, height: 39)
@@ -1138,16 +1145,22 @@ final class WorkbenchRootView: WorkbenchSurface, NSSearchFieldDelegate, NSTextFi
         mountedGuidance?.frame = NSRect(x: 22, y: 263, width: inner, height: guidanceHeight)
         controlsTitle.frame = NSRect(x: 22, y: 316 + controlsOffset, width: 140, height: 21)
         controlHint.frame = NSRect(x: 192, y: 318 + controlsOffset, width: iw - 214, height: 18)
-        let shortcuts: [ControlShortcut] = [.home, .search, .power, .volumeDown, .volumeUp, .enter]
+        let shortcuts: [ControlShortcut] = [
+            .home, .back, .appSwitcher,
+            .search, .power, .stop,
+            .selectAll, .copy, .cut,
+            .undo, .paste, .enter,
+            .inputMethod, .clipboardToMac, .clipboardToPhone,
+            .volumeDown, .volumeUp,
+        ]
         let buttonWidth = (inner - 14) / 3
         for (i, shortcut) in shortcuts.enumerated() {
             shortcutButtons[shortcut]?.frame = NSRect(
-                x: 22 + CGFloat(i % 3) * (buttonWidth + 7), y: 342 + controlsOffset + CGFloat(i / 3) * 70,
-                width: buttonWidth, height: 63)
+                x: 22 + CGFloat(i % 3) * (buttonWidth + 7), y: 342 + controlsOffset + CGFloat(i / 3) * 60,
+                width: buttonWidth, height: 54)
         }
-        shortcutButtons[.inputMethod]?.frame = NSRect(x: 22, y: 482 + controlsOffset, width: inner, height: 34)
-        manageApps.frame = NSRect(x: 22, y: 524 + controlsOffset, width: inner, height: 34)
-        let textOffset = controlsOffset + 86
+        manageApps.frame = NSRect(x: 22, y: 706 + controlsOffset, width: inner, height: 34)
+        let textOffset = controlsOffset + 258
         textTitle.frame = NSRect(x: 22, y: 498 + textOffset, width: 120, height: 20)
         textHint.frame = NSRect(x: 162, y: 500 + textOffset, width: iw - 184, height: 18)
         textBackground.frame = NSRect(x: 22, y: 525 + textOffset, width: inner, height: 65)

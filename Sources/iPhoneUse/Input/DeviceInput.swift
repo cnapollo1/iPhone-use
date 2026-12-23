@@ -399,7 +399,7 @@ extension DeviceInput {
     /// Follow a polyline with one press and release. `duration` is the total
     /// movement wait. Positioning, button pacing and calibrated HID reports
     /// retain their own intervals. Segment waits follow physical screen distance.
-    func swipe(points: [(Double, Double)], duration: TimeInterval) throws {
+    func swipe(points: [(Double, Double)], duration: TimeInterval, holdAtEnd: TimeInterval = 0) throws {
         try performCoordinateGesture {
             let table = StringsAPI.current
             guard points.count >= 2,
@@ -408,6 +408,9 @@ extension DeviceInput {
                 })
             else { throw InputError.invalidSwipe(table.swipeReasonPoints) }
             guard duration.isFinite, duration > 0 else {
+                throw InputError.invalidSwipe(table.swipeReasonDuration)
+            }
+            guard holdAtEnd.isFinite, holdAtEnd >= 0 else {
                 throw InputError.invalidSwipe(table.swipeReasonDuration)
             }
             // Validate before any reports: converting an infinite or out-of-range
@@ -437,6 +440,7 @@ extension DeviceInput {
                     pause(interval)
                 }
             }
+            if holdAtEnd > 0 { pause(holdAtEnd) }
             if calibration == nil { pause(step * 2) }
             button(down: false)
             pause(step)

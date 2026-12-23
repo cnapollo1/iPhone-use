@@ -378,7 +378,7 @@ final class USBDeviceInput {
             let alive = captureValid && !retired && readiness == .ready && client?.sessionID != nil
             let failure = retired ? nil : (preparationFailure ?? client?.error)
             var result: [String: Any] = ["backend": backend.rawValue, "state": !captureValid ? "identityUnverified" : (alive ? "ready" : (failure?.readiness.rawValue ?? readiness.rawValue)),
-                    "capabilities": alive ? ["tap", "swipe", "drag"] + (client?.supportsKeyboard == true ? ["text", "key"] : []) + (client?.supportsButtons == true ? USBHardwareButton.allCases.map(\.rawValue) : []) : [],
+                    "capabilities": alive ? ["tap", "swipe", "drag"] + (client?.supportsKeyboard == true ? ["text", "key"] : []) + (client?.supportsButtons == true ? USBHardwareButton.allCases.map(\.rawValue) : []) + (backend == .usbUserspace ? ["clipboard"] : []) : [],
                     "requiresCalibration": false, "sessionCurrent": alive, "detail": failure?.description ?? ""]
             if !captureValid { result["reason"] = USBPreparationFailure.Reason.identityMismatch.rawValue }
             else if !alive, let failure { result["reason"] = failure.reason.rawValue }
@@ -512,11 +512,59 @@ final class USBDeviceInput {
     func gesture(_ operation: String, points: [USBTouchPoint], duration: Double) throws {
         try USBTouchRequest.validate(operation, points: points, duration: duration)
         try withOperation { generation in
-            guard beginSynchronousInput(generation: generation) else {
-                throw USBInputFailure(.staleSession, "USB gesture session changed before dispatch")
+            try performGesture(operation, points: points, duration: duration, generation: generation)
+        }
+    }
+    private func performGesture(_ operation: String, points: [USBTouchPoint], duration: Double,
+                                generation: UInt64) throws {
+        guard beginSynchronousInput(generation: generation) else {
+            throw USBInputFailure(.staleSession, "USB gesture session changed before dispatch")
+        }
+        defer { lock.withLock { synchronousGesture = false } }
+        do { try current().send(operation, points: points, duration: duration) } catch { fail(error); throw error }
+    }
+    func gestureFromWindow(_ operation: String, points: [USBTouchPoint], duration: Double,
+                           completion: ((Result<Void, Error>) -> Void)? = nil) -> Bool {
+        guard isReady else { return false }
+        return enqueueWindowInput(cost: 1, completion: completion) { generation in
+            try self.performGesture(operation, points: points, duration: duration, generation: generation)
+        }
+    }
+    /// Swipe up from the bottom edge and hold before lifting, matching the
+    /// Face ID app-switcher gesture. Uses separate down/move/up commands so the
+    /// contact can remain stationary during the hold.
+    func appSwitcherFromWindow(completion: ((Result<Void, Error>) -> Void)? = nil) -> Bool {
+        guard isReady else { return false }
+        return enqueueWindowInput(cost: 1, completion: completion) { generation in
+            try self.performAppSwitcher(generation: generation)
+        }
+    }
+    private func performAppSwitcher(generation: UInt64) throws {
+        guard beginSynchronousInput(generation: generation) else {
+            throw USBInputFailure(.staleSession, "USB gesture session changed before dispatch")
+        }
+        defer { lock.withLock { synchronousGesture = false } }
+        let active = try current()
+        let path = [
+            USBTouchPoint(x: 0.5, y: 64500.0 / 65535.0),
+            USBTouchPoint(x: 0.5, y: 58000.0 / 65535.0),
+            USBTouchPoint(x: 0.5, y: 50000.0 / 65535.0),
+            USBTouchPoint(x: 0.5, y: 42000.0 / 65535.0),
+            USBTouchPoint(x: 0.5, y: 34000.0 / 65535.0),
+            USBTouchPoint(x: 0.5, y: 30000.0 / 65535.0),
+        ]
+        do {
+            try active.send("down", points: [path[0]])
+            for point in path.dropFirst() {
+                Thread.sleep(forTimeInterval: 0.035)
+                try active.send("move", points: [point])
             }
-            defer { lock.withLock { synchronousGesture = false } }
-            do { try current().send(operation, points: points, duration: duration) } catch { fail(error); throw error }
+            Thread.sleep(forTimeInterval: 0.70)
+            try active.send("up", points: [path.last!])
+        } catch {
+            _ = try? active.send("cancel")
+            fail(error)
+            throw error
         }
     }
     func keyboard(_ strokes: [USBKeyboardStroke]) throws {

@@ -319,8 +319,9 @@ final class USBTouchSession {
     func tick() throws {
         // Power can legitimately turn the display off. Release verification
         // must not depend on backlight; coordinate input still checks it anew.
+        // Do not resend a stationary move during a hold: iOS edge gestures
+        // distinguish a stationary hold from continued motion.
         if !displayMaySleep || contact.point != nil { try validateHeldContact() }
-        if let point = contact.point { try contact.move(point) }
     }
     func cancel() { contact.cancel(); keyboard?.cancel(); buttons?.cancel(); downSince = nil }
     func finish() throws {

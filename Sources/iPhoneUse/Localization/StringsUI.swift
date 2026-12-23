@@ -19,6 +19,8 @@ struct StringsUI: LocalizedTable {
     // Sidebar groups and status (ControlSidebar.swift)
     let groupNavigation: String
     let groupInput: String
+    let groupClipboard: String
+    let groupSystem: String
     let groupVolume: String
     let statusInitial: String
 
@@ -31,6 +33,15 @@ struct StringsUI: LocalizedTable {
     let shortcutVolumeUp: String
     let shortcutVolumeDown: String
     let shortcutPower: String
+    let shortcutBack: String
+    let shortcutAppSwitcher: String
+    let shortcutSelectAll: String
+    let shortcutCopy: String
+    let shortcutCut: String
+    let shortcutUndo: String
+    let shortcutStop: String
+    let shortcutClipboardToMac: String
+    let shortcutClipboardToPhone: String
     let helpHome: String
     let helpSearch: String
     let helpPaste: String
@@ -39,6 +50,15 @@ struct StringsUI: LocalizedTable {
     let helpVolumeUp: String
     let helpVolumeDown: String
     let helpPower: String
+    let helpBack: String
+    let helpAppSwitcher: String
+    let helpSelectAll: String
+    let helpCopy: String
+    let helpCut: String
+    let helpUndo: String
+    let helpStop: String
+    let helpClipboardToMac: String
+    let helpClipboardToPhone: String
 
     // Sidebar status line (PhoneControlView.swift)
     let statusWaitingDevice: String
@@ -53,6 +73,11 @@ struct StringsUI: LocalizedTable {
     let shortcutDisconnected: String
     let shortcutNotReady: String
     let shortcutFailed: String
+    let shortcutStopped: String
+    let clipboardCopiedToMac: String
+    let clipboardSentToPhone: String
+    let clipboardEmptyMac: String
+    let clipboardEmptyPhone: String
 
     // Connection overlay (ControlConnectionOverlay.swift)
     let overlayAccessibility: String
@@ -95,16 +120,27 @@ struct StringsUI: LocalizedTable {
         usbDisconnectedSubtitle: "USB 已断开，等待原设备重新连接",
         groupNavigation: "导航",
         groupInput: "输入",
+        groupClipboard: "剪贴板",
+        groupSystem: "系统",
         groupVolume: "音量",
         statusInitial: "等待连接",
         shortcutHome: "Home",
         shortcutSearch: "搜索",
         shortcutPaste: "粘贴",
-        shortcutInputMethod: "切换输入法",
+        shortcutInputMethod: "输入法",
         shortcutEnter: "回车",
         shortcutVolumeUp: "音量 +",
         shortcutVolumeDown: "音量 −",
         shortcutPower: "电源",
+        shortcutBack: "返回",
+        shortcutAppSwitcher: "多任务",
+        shortcutSelectAll: "全选",
+        shortcutCopy: "复制",
+        shortcutCut: "剪切",
+        shortcutUndo: "撤销",
+        shortcutStop: "停止",
+        shortcutClipboardToMac: "手机→电脑",
+        shortcutClipboardToPhone: "电脑→手机",
         helpHome: "返回 iPhone 主屏幕",
         helpSearch: "打开 iPhone 搜索（⌘ Space）",
         helpPaste: "在手机上粘贴（⌘ V）；粘贴 Mac 内容需启用通用剪贴板",
@@ -113,6 +149,15 @@ struct StringsUI: LocalizedTable {
         helpVolumeUp: "提高 iPhone 音量",
         helpVolumeDown: "降低 iPhone 音量",
         helpPower: "短按 iPhone 电源键，可锁屏；使用 Home 唤醒后仍需解锁",
+        helpBack: "从屏幕左边缘右滑，返回上一级",
+        helpAppSwitcher: "从屏幕底部上滑并停留，打开多任务切换",
+        helpSelectAll: "全选当前输入框内容（⌘ A）",
+        helpCopy: "复制当前选中的内容（⌘ C）",
+        helpCut: "剪切当前选中的内容（⌘ X）",
+        helpUndo: "撤销上一步输入（⌘ Z）",
+        helpStop: "停止当前拖拽、宏或进行中的快捷操作",
+        helpClipboardToMac: "读取手机文本剪贴板并写入 Mac 剪贴板（仅文本）",
+        helpClipboardToPhone: "把 Mac 文本剪贴板写入手机剪贴板（仅文本）",
         statusWaitingDevice: "等待 iPhone 连接",
         statusWaitingBluetooth: "等待蓝牙连接",
         statusVerifyingScreen: "蓝牙已连接，画面身份待确认",
@@ -125,6 +170,11 @@ struct StringsUI: LocalizedTable {
         shortcutDisconnected: "连接已断开，请重试",
         shortcutNotReady: "连接未就绪，请重试",
         shortcutFailed: "操作失败，请重试",
+        shortcutStopped: "已停止",
+        clipboardCopiedToMac: "已复制手机剪贴板到 Mac",
+        clipboardSentToPhone: "已写入手机剪贴板",
+        clipboardEmptyMac: "Mac 剪贴板为空",
+        clipboardEmptyPhone: "手机剪贴板为空",
         overlayAccessibility: "连接提示",
         overlayWaitingTitle: "等待 iPhone 画面",
         overlayWaitingMessage: "当前无法操作。USB 采集流尚未就绪，请检查信任状态与采集服务；锁屏状态未确认。",
@@ -177,16 +227,27 @@ struct StringsUI: LocalizedTable {
         usbDisconnectedSubtitle: "USB disconnected, waiting for the original device to reconnect",
         groupNavigation: "Navigation",
         groupInput: "Input",
+        groupClipboard: "Clipboard",
+        groupSystem: "System",
         groupVolume: "Volume",
         statusInitial: "Waiting to connect",
         shortcutHome: "Home",
         shortcutSearch: "Search",
         shortcutPaste: "Paste",
-        shortcutInputMethod: "Switch input",
+        shortcutInputMethod: "Input",
         shortcutEnter: "Return",
         shortcutVolumeUp: "Vol +",
         shortcutVolumeDown: "Vol −",
         shortcutPower: "Power",
+        shortcutBack: "Back",
+        shortcutAppSwitcher: "Switcher",
+        shortcutSelectAll: "Select All",
+        shortcutCopy: "Copy",
+        shortcutCut: "Cut",
+        shortcutUndo: "Undo",
+        shortcutStop: "Stop",
+        shortcutClipboardToMac: "Phone→Mac",
+        shortcutClipboardToPhone: "Mac→Phone",
         helpHome: "Go to the iPhone Home Screen",
         helpSearch: "Open iPhone Search (⌘ Space)",
         helpPaste: "Paste on the phone (⌘ V); pasting Mac content requires Universal Clipboard",
@@ -195,6 +256,15 @@ struct StringsUI: LocalizedTable {
         helpVolumeUp: "Turn the iPhone volume up",
         helpVolumeDown: "Turn the iPhone volume down",
         helpPower: "Briefly press the iPhone power key to lock; Home can wake it, but unlocking is still required",
+        helpBack: "Swipe right from the left screen edge to go back",
+        helpAppSwitcher: "Swipe up from the bottom edge and hold to open the app switcher",
+        helpSelectAll: "Select all text in the focused field (⌘ A)",
+        helpCopy: "Copy the selected text (⌘ C)",
+        helpCut: "Cut the selected text (⌘ X)",
+        helpUndo: "Undo the last text edit (⌘ Z)",
+        helpStop: "Stop the current drag, macro or shortcut in progress",
+        helpClipboardToMac: "Read the phone text clipboard and copy it to the Mac clipboard (text only)",
+        helpClipboardToPhone: "Write the Mac text clipboard to the phone clipboard (text only)",
         statusWaitingDevice: "Waiting for iPhone",
         statusWaitingBluetooth: "Waiting for Bluetooth",
         statusVerifyingScreen: "Bluetooth connected; verifying screen identity",
@@ -207,6 +277,11 @@ struct StringsUI: LocalizedTable {
         shortcutDisconnected: "Connection lost, please retry",
         shortcutNotReady: "Connection not ready, please retry",
         shortcutFailed: "Action failed, please retry",
+        shortcutStopped: "Stopped",
+        clipboardCopiedToMac: "Copied phone clipboard to Mac",
+        clipboardSentToPhone: "Sent to phone clipboard",
+        clipboardEmptyMac: "Mac clipboard is empty",
+        clipboardEmptyPhone: "Phone clipboard is empty",
         overlayAccessibility: "Connection guide",
         overlayWaitingTitle: "Waiting for iPhone Screen",
         overlayWaitingMessage:

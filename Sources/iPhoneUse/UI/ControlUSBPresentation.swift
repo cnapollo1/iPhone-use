@@ -12,6 +12,7 @@ struct ControlUSBPresentation: Equatable {
     let hasScreen: Bool
     let keyboardReady: Bool
     let buttonsReady: Bool
+    let clipboardReady: Bool
     let detail: String
 
     init(snapshot: [String: Any], inputReady: Bool, hasScreen: Bool) {
@@ -24,6 +25,7 @@ struct ControlUSBPresentation: Equatable {
         let capabilities = Set(snapshot["capabilities"] as? [String] ?? [])
         keyboardReady = state == .ready && inputReady && capabilities.isSuperset(of: ["text", "key"])
         buttonsReady = state == .ready && inputReady && capabilities.isSuperset(of: USBHardwareButton.allCases.map(\.rawValue))
+        clipboardReady = state == .ready && inputReady && capabilities.contains("clipboard")
         // Complete diagnostics remain in /status. Keep potentially large XPC
         // descriptions out of the visible card and bounded in its tooltip.
         detail = String((snapshot["detail"] as? String ?? "").prefix(4096))
