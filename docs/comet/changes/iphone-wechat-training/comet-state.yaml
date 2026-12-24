@@ -1,0 +1,99 @@
+# comet-execution: managed-run
+schema: comet.native.v4
+name: iphone-wechat-training
+language: zh-CN
+phase: shape
+status: await-user
+state_version: 2
+brief: brief.md
+document_constraints_version: 3
+spec_changes: []
+workspace:
+  isolation: current
+  change_branch: main
+  target_branch: main
+  finish: null
+loop:
+  stage: await-user
+  goal_cycle: 1
+  iteration: 0
+  attempt: 0
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: confirm-shape
+acceptance:
+  - id: A1
+    source: brief.md
+    text: 采集 ≥500 张高质量实拍图（含稀有类合成增强），覆盖深/浅色模式、单聊/群聊、30 类全部消息类型
+    result: pending
+    reason: null
+  - id: A2
+    source: brief.md
+    text: 预标注高置信度（≥0.7）自动通过率 ≥75%，人工复核后模型在验证集上 mAP@0.5 ≥0.85
+    result: pending
+    reason: null
+  - id: A3
+    source: brief.md
+    text: 导出 ONNX 模型在 iPhone 11 Pro 分辨率 (1125×2436 letterbox 到 896) 下推理 ≤50ms (ONNX
+      Runtime CPU) 或 ≤30ms (CoreML/ANE)
+    result: pending
+    reason: null
+  - id: A4
+    source: brief.md
+    text: WeChatOCR 集成验证：中文识别准确率 ≥95%（测试集 100 条微信聊天文本）
+    result: pending
+    reason: null
+  - id: A5
+    source: brief.md
+    text: 端到端管道：截图 → 结构化消息列表，延迟 ≤200ms/帧，输出包含
+      type/sender/text/bbox/confidence/timestamp
+    result: pending
+    reason: null
+  - id: A6
+    source: brief.md
+    text: 双模型导出验证：best_640.onnx 推理速度 ≥ best_896.onnx 1.3 倍，best_896.onnx mAP@0.5 ≥
+      best_640.onnx +0.02
+    result: pending
+    reason: null
+  - id: A7
+    source: brief.md
+    text: ChatRegionCrop 常量适配 1125×2436：RefTop/RefBottom/Left/Right 正确裁剪聊天区，无黑边/截断
+    result: pending
+    reason: null
+  - id: A8
+    source: brief.md
+    text: 稀有类（转账、红包、位置、名片、合并转发）召回率 ≥0.80
+    result: pending
+    reason: null
+  - id: A9
+    source: brief.md
+    text: "`_self` 变体分类准确率 ≥0.90（位置判断 + 类别一致性）"
+    result: pending
+    reason: null
+  - id: A10
+    source: brief.md
+    text: MCP Tool `extract_wechat_messages` 可被 AI Agent 调用，返回结构化消息列表
+    result: pending
+    reason: null
+builder_handoff: null
+blockers: []
+verification: null
+history: []
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pending
+verification_report: null
+archived: false
+created_at: 2026-12-23T10:20:35.372Z
+run_checkpoint: {"schema":"comet.workflow-run-checkpoint.v1","hash":"a238466470b87d5e9fe6d896f0ac35c45533112c945010f8ee5c6f87756e4c46","run":{"protocolVersion":1,"schemaVersion":1,"runId":"iphone-wechat-training","revision":1,"workflow":{"id":"comet-native","version":"4","hash":"a4e64ffbd76a550331a69bca1a149bcae73b6fabe8117152be4bfc1abf28d8eb"},"definitionHashes":{"[\"comet-native\",\"4\"]":"a4e64ffbd76a550331a69bca1a149bcae73b6fabe8117152be4bfc1abf28d8eb"},"initialStateHash":"822d4964a5b6517487eca6a82fa801424f4feb5c02f4c310132aad438967547a","input":{"artifactRootRef":"docs","name":"iphone-wechat-training","task":"基于IPHONE微信的模型训练（以11PRO微信为源）"},"state":{"acceptance":[{"id":"A1","reason":null,"result":"pending","source":"brief.md","text":"采集 ≥500 张高质量实拍图（含稀有类合成增强），覆盖深/浅色模式、单聊/群聊、30 类全部消息类型"},{"id":"A2","reason":null,"result":"pending","source":"brief.md","text":"预标注高置信度（≥0.7）自动通过率 ≥75%，人工复核后模型在验证集上 mAP@0.5 ≥0.85"},{"id":"A3","reason":null,"result":"pending","source":"brief.md","text":"导出 ONNX 模型在 iPhone 11 Pro 分辨率 (1125×2436 letterbox 到 896) 下推理 ≤50ms (ONNX Runtime CPU) 或 ≤30ms (CoreML/ANE)"},{"id":"A4","reason":null,"result":"pending","source":"brief.md","text":"WeChatOCR 集成验证：中文识别准确率 ≥95%（测试集 100 条微信聊天文本）"},{"id":"A5","reason":null,"result":"pending","source":"brief.md","text":"端到端管道：截图 → 结构化消息列表，延迟 ≤200ms/帧，输出包含 type/sender/text/bbox/confidence/timestamp"},{"id":"A6","reason":null,"result":"pending","source":"brief.md","text":"双模型导出验证：best_640.onnx 推理速度 ≥ best_896.onnx 1.3 倍，best_896.onnx mAP@0.5 ≥ best_640.onnx +0.02"},{"id":"A7","reason":null,"result":"pending","source":"brief.md","text":"ChatRegionCrop 常量适配 1125×2436：RefTop/RefBottom/Left/Right 正确裁剪聊天区，无黑边/截断"},{"id":"A8","reason":null,"result":"pending","source":"brief.md","text":"稀有类（转账、红包、位置、名片、合并转发）召回率 ≥0.80"},{"id":"A9","reason":null,"result":"pending","source":"brief.md","text":"`_self` 变体分类准确率 ≥0.90（位置判断 + 类别一致性）"},{"id":"A10","reason":null,"result":"pending","source":"brief.md","text":"MCP Tool `extract_wechat_messages` 可被 AI Agent 调用，返回结构化消息列表"}],"archived":false,"blockers":[],"brief":"brief.md","builder_handoff":null,"created_at":"2026-12-23T10:20:35.372Z","document_constraints_version":3,"history":[],"history_overflow":{"dropped_entries":0,"first_dropped_at":null,"last_dropped_at":null,"outcome_counts":{"blocked":0,"execution-error":0,"fail":0,"pass":0,"recovery":0}},"language":"zh-CN","loop":{"attempt":0,"execution_failure_count":0,"failed_iteration_count":0,"goal_cycle":1,"iteration":0,"next_action":"confirm-shape","no_progress_count":0,"previous_unresolved_ids":[],"retry_epoch":0,"stage":"await-user"},"name":"iphone-wechat-training","phase":"shape","schema":"comet.native.v4","spec_changes":[],"state_version":2,"status":"await-user","verification":null,"verification_report":null,"verification_result":"pending","workspace":{"change_branch":"main","finish":null,"isolation":"current","target_branch":"main"}},"status":"waiting","sequence":2,"actions":[{"attempt":1,"claim":{"executorId":"comet-native-cli","token":"portable-5c6dfc63e1cc48de2f0cbb53ab13ed727b090c65d7f5c67e0d034b8aad67289a"},"executionOrigin":{"workflow":{"hash":"a4e64ffbd76a550331a69bca1a149bcae73b6fabe8117152be4bfc1abf28d8eb","id":"comet-native","version":"4"}},"id":"iphone-wechat-training:1","input":{"input":{"artifactRootRef":"docs","name":"iphone-wechat-training","task":"基于IPHONE微信的模型训练（以11PRO微信为源）"},"outputs":{}},"inputHash":"9d8515abdf394c07fd47ef0297fdc7373e4c6c5c63ef564b607c5157b3a92c19","outcome":{"actionId":"iphone-wechat-training:1","attempt":1,"claimToken":"portable-5c6dfc63e1cc48de2f0cbb53ab13ed727b090c65d7f5c67e0d034b8aad67289a","inputHash":"9d8515abdf394c07fd47ef0297fdc7373e4c6c5c63ef564b607c5157b3a92c19","outcomeId":"73df7eb7-6ff5-4c16-a7eb-2a5085f9ac83","output":{"acceptance":[{"id":"A1","source":"brief.md","text":"采集 ≥500 张高质量实拍图（含稀有类合成增强），覆盖深/浅色模式、单聊/群聊、30 类全部消息类型"},{"id":"A2","source":"brief.md","text":"预标注高置信度（≥0.7）自动通过率 ≥75%，人工复核后模型在验证集上 mAP@0.5 ≥0.85"},{"id":"A3","source":"brief.md","text":"导出 ONNX 模型在 iPhone 11 Pro 分辨率 (1125×2436 letterbox 到 896) 下推理 ≤50ms (ONNX Runtime CPU) 或 ≤30ms (CoreML/ANE)"},{"id":"A4","source":"brief.md","text":"WeChatOCR 集成验证：中文识别准确率 ≥95%（测试集 100 条微信聊天文本）"},{"id":"A5","source":"brief.md","text":"端到端管道：截图 → 结构化消息列表，延迟 ≤200ms/帧，输出包含 type/sender/text/bbox/confidence/timestamp"},{"id":"A6","source":"brief.md","text":"双模型导出验证：best_640.onnx 推理速度 ≥ best_896.onnx 1.3 倍，best_896.onnx mAP@0.5 ≥ best_640.onnx +0.02"},{"id":"A7","source":"brief.md","text":"ChatRegionCrop 常量适配 1125×2436：RefTop/RefBottom/Left/Right 正确裁剪聊天区，无黑边/截断"},{"id":"A8","source":"brief.md","text":"稀有类（转账、红包、位置、名片、合并转发）召回率 ≥0.80"},{"id":"A9","source":"brief.md","text":"`_self` 变体分类准确率 ≥0.90（位置判断 + 类别一致性）"},{"id":"A10","source":"brief.md","text":"MCP Tool `extract_wechat_messages` 可被 AI Agent 调用，返回结构化消息列表"}],"children":null,"specChanges":[]},"status":"succeeded"},"protocolVersion":1,"receipts":[{"hash":"124f892a16bde77ba8bd65909ab301409d1177642fdc9668ee4f17ac32d509b1","outcomeId":"73df7eb7-6ff5-4c16-a7eb-2a5085f9ac83"}],"reconciliations":[],"ref":"native-shape-prepare","requiredCapabilities":[],"retry":"manual","runId":"iphone-wechat-training","status":"succeeded","stepId":"shape.prepare","type":"call_tool"}],"actionContexts":{"iphone-wechat-training:1":{"results":{},"sequence":1}},"waits":[{"id":"iphone-wechat-training:2","stepId":"shape.confirm","sequence":2,"status":"pending","proposal":{"input":{"artifactRootRef":"docs","name":"iphone-wechat-training","task":"基于IPHONE微信的模型训练（以11PRO微信为源）"},"outputs":{"shape.prepare":{"acceptance":[{"id":"A1","source":"brief.md","text":"采集 ≥500 张高质量实拍图（含稀有类合成增强），覆盖深/浅色模式、单聊/群聊、30 类全部消息类型"},{"id":"A2","source":"brief.md","text":"预标注高置信度（≥0.7）自动通过率 ≥75%，人工复核后模型在验证集上 mAP@0.5 ≥0.85"},{"id":"A3","source":"brief.md","text":"导出 ONNX 模型在 iPhone 11 Pro 分辨率 (1125×2436 letterbox 到 896) 下推理 ≤50ms (ONNX Runtime CPU) 或 ≤30ms (CoreML/ANE)"},{"id":"A4","source":"brief.md","text":"WeChatOCR 集成验证：中文识别准确率 ≥95%（测试集 100 条微信聊天文本）"},{"id":"A5","source":"brief.md","text":"端到端管道：截图 → 结构化消息列表，延迟 ≤200ms/帧，输出包含 type/sender/text/bbox/confidence/timestamp"},{"id":"A6","source":"brief.md","text":"双模型导出验证：best_640.onnx 推理速度 ≥ best_896.onnx 1.3 倍，best_896.onnx mAP@0.5 ≥ best_640.onnx +0.02"},{"id":"A7","source":"brief.md","text":"ChatRegionCrop 常量适配 1125×2436：RefTop/RefBottom/Left/Right 正确裁剪聊天区，无黑边/截断"},{"id":"A8","source":"brief.md","text":"稀有类（转账、红包、位置、名片、合并转发）召回率 ≥0.80"},{"id":"A9","source":"brief.md","text":"`_self` 变体分类准确率 ≥0.90（位置判断 + 类别一致性）"},{"id":"A10","source":"brief.md","text":"MCP Tool `extract_wechat_messages` 可被 AI Agent 调用，返回结构化消息列表"}],"children":null,"specChanges":[]}}},"proposalHash":"87d600e97f21a630593ae65d4fe7b7e967ec6c512998a915980f82df970671a0","choices":["approved","rejected"],"results":{"shape.prepare":{"sequence":1,"value":{"acceptance":[{"id":"A1","source":"brief.md","text":"采集 ≥500 张高质量实拍图（含稀有类合成增强），覆盖深/浅色模式、单聊/群聊、30 类全部消息类型"},{"id":"A2","source":"brief.md","text":"预标注高置信度（≥0.7）自动通过率 ≥75%，人工复核后模型在验证集上 mAP@0.5 ≥0.85"},{"id":"A3","source":"brief.md","text":"导出 ONNX 模型在 iPhone 11 Pro 分辨率 (1125×2436 letterbox 到 896) 下推理 ≤50ms (ONNX Runtime CPU) 或 ≤30ms (CoreML/ANE)"},{"id":"A4","source":"brief.md","text":"WeChatOCR 集成验证：中文识别准确率 ≥95%（测试集 100 条微信聊天文本）"},{"id":"A5","source":"brief.md","text":"端到端管道：截图 → 结构化消息列表，延迟 ≤200ms/帧，输出包含 type/sender/text/bbox/confidence/timestamp"},{"id":"A6","source":"brief.md","text":"双模型导出验证：best_640.onnx 推理速度 ≥ best_896.onnx 1.3 倍，best_896.onnx mAP@0.5 ≥ best_640.onnx +0.02"},{"id":"A7","source":"brief.md","text":"ChatRegionCrop 常量适配 1125×2436：RefTop/RefBottom/Left/Right 正确裁剪聊天区，无黑边/截断"},{"id":"A8","source":"brief.md","text":"稀有类（转账、红包、位置、名片、合并转发）召回率 ≥0.80"},{"id":"A9","source":"brief.md","text":"`_self` 变体分类准确率 ≥0.90（位置判断 + 类别一致性）"},{"id":"A10","source":"brief.md","text":"MCP Tool `extract_wechat_messages` 可被 AI Agent 调用，返回结构化消息列表"}],"children":null,"specChanges":[]}}}}],"ready":[],"joins":{},"outputs":{"shape.prepare":{"sequence":1,"value":{"acceptance":[{"id":"A1","source":"brief.md","text":"采集 ≥500 张高质量实拍图（含稀有类合成增强），覆盖深/浅色模式、单聊/群聊、30 类全部消息类型"},{"id":"A2","source":"brief.md","text":"预标注高置信度（≥0.7）自动通过率 ≥75%，人工复核后模型在验证集上 mAP@0.5 ≥0.85"},{"id":"A3","source":"brief.md","text":"导出 ONNX 模型在 iPhone 11 Pro 分辨率 (1125×2436 letterbox 到 896) 下推理 ≤50ms (ONNX Runtime CPU) 或 ≤30ms (CoreML/ANE)"},{"id":"A4","source":"brief.md","text":"WeChatOCR 集成验证：中文识别准确率 ≥95%（测试集 100 条微信聊天文本）"},{"id":"A5","source":"brief.md","text":"端到端管道：截图 → 结构化消息列表，延迟 ≤200ms/帧，输出包含 type/sender/text/bbox/confidence/timestamp"},{"id":"A6","source":"brief.md","text":"双模型导出验证：best_640.onnx 推理速度 ≥ best_896.onnx 1.3 倍，best_896.onnx mAP@0.5 ≥ best_640.onnx +0.02"},{"id":"A7","source":"brief.md","text":"ChatRegionCrop 常量适配 1125×2436：RefTop/RefBottom/Left/Right 正确裁剪聊天区，无黑边/截断"},{"id":"A8","source":"brief.md","text":"稀有类（转账、红包、位置、名片、合并转发）召回率 ≥0.80"},{"id":"A9","source":"brief.md","text":"`_self` 变体分类准确率 ≥0.90（位置判断 + 类别一致性）"},{"id":"A10","source":"brief.md","text":"MCP Tool `extract_wechat_messages` 可被 AI Agent 调用，返回结构化消息列表"}],"children":null,"specChanges":[]}}},"children":[],"lineage":[]},"sourceRevision":2,"sourceHash":"dcf1e5e37924f95a4e09d8fb208db7f15264c0ef91df656e690c83bb286df432"}
