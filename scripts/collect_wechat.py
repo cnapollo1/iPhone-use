@@ -630,33 +630,48 @@ class WeChatCollector:
 
     # --- 单个会话采集 ---
 
+    def _chat_content_key(self, capture: Capture) -> tuple:
+        """聊天内容区 OCR 签名（排除状态栏/标题/输入栏），用于判断滑动是否真的翻页。"""
+        height = capture.height or 1
+        items = (capture.ocr or {}).get("items") or []
+        key = []
+        for it in items:
+            y = it.get("y", 0)
+            if 0.12 * height <= y <= 0.86 * height:
+                key.append((str(it.get("text", "")), int(y // 20)))
+        return tuple(key)
+
     def _collect_chat(self, chat_name: str, first_capture: Capture) -> int:
-        """已在聊天页：截图 + 上滑多次。返回本轮新增张数。"""
+        """已在聊天页：截图 + 下滑多次查看更早消息。返回本轮新增张数。"""
         added = 0
         capture = first_capture
+        last_key = None
         for screen_index in range(self.screens_per_chat):
             if self.stats.collected >= self.limit:
+                break
+            key = self._chat_content_key(capture)
+            if last_key is not None and key == last_key:
+                # 下滑后画面没有变化：已到顶（或会话不足一屏）
+                self.debug(f"{chat_name} 滑动后画面无变化，停止翻页")
                 break
             saved = self._save_screenshot(capture.png)
             if saved:
                 added += 1
                 self.debug(f"已保存 {saved} ({chat_name} 第 {screen_index + 1} 屏)")
-            elif screen_index > 0:
-                # 上滑后画面与上一屏相同：已到底
-                break
             if self.stats.collected >= self.limit or screen_index + 1 >= self.screens_per_chat:
                 break
-            # 上滑一屏（聊天内容向下翻）
+            # 下滑一屏（手指向下拖，查看更早的消息；聊天页打开时已在最新消息处）
             self.api.swipe(
                 self.device,
                 [
-                    (0.5 * capture.width, 0.72 * capture.height),
                     (0.5 * capture.width, 0.38 * capture.height),
+                    (0.5 * capture.width, 0.72 * capture.height),
                 ],
                 duration=0.35,
             )
             time.sleep(SLEEP_SCROLL)
             capture = self.api.capture(self.device)
+            last_key = key
         return added
 
     # --- 主流程 ---

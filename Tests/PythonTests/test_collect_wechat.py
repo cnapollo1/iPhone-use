@@ -212,6 +212,50 @@ class CollectWechatHelpers(unittest.TestCase):
             capture = self.m.Capture(png=light, ocr={}, width=8, height=8, screen_hash="")
             collector.check_light_mode(capture)  # 不抛异常
 
+    # ---------- 聊天页翻页 ----------
+
+    def test_collect_chat_swipes_down_and_stops_when_unchanged(self):
+        import tempfile
+
+        mod = self.m
+
+        class FakeApi:
+            def __init__(self):
+                self.swipes = []
+                self.captures = [
+                    {"items": [item("旧消息A", 200, 600), item("新消息B", 200, 1500)]},
+                    {"items": [item("更早消息C", 200, 600), item("旧消息A", 200, 1500)]},
+                    {"items": [item("更早消息C", 200, 600), item("旧消息A", 200, 1500)]},
+                ]
+                self.idx = 0
+
+            def swipe(self, device, points, duration=0.35):
+                self.swipes.append(points)
+
+            def capture(self, device):
+                ocr = self.captures[min(self.idx, len(self.captures) - 1)]
+                self.idx += 1
+                png = make_png(4, 4, lambda x, y: (240, 240, 240)) + bytes([self.idx])
+                return mod.Capture(png=png, ocr=ocr, width=1125, height=2436, screen_hash="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            api = FakeApi()
+            collector = self.m.WeChatCollector(
+                api=api, device="dev", out_dir=Path(tmp) / "raw", limit=10,
+                screens_per_chat=3, report_path=Path(tmp) / "r.json",
+            )
+            collector._load_existing_hashes()
+            first = self.m.Capture(
+                png=make_png(4, 4, lambda x, y: (240, 240, 240)),
+                ocr=api.captures[0], width=1125, height=2436, screen_hash="")
+            # 模拟 FakeApi 从第二屏开始返回
+            api.idx = 1
+            added = collector._collect_chat("测试会话", first)
+            self.assertEqual(added, 2)  # 第 3 屏与第 2 屏相同 → 不保存
+            self.assertEqual(len(api.swipes), 2)
+            for points in api.swipes:
+                self.assertLess(points[0][1], points[1][1])  # 下滑：y 变大
+
     # ---------- PNG 亮度 ----------
 
     def test_png_brightness_light(self):
