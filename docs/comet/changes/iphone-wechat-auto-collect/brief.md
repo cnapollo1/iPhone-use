@@ -1,6 +1,6 @@
 # 目标
 
-在 iPhone-use 新增「iPhone 微信自动采集」脚本：通过 iPhone-use 现有 HTTP API 自动遍历微信会话、进入聊天页、原分辨率截取 iPhone 11 Pro (1125×2436) 浅色模式微信聊天截图并落盘到 `wechat-yolo-training/pool/raw/`（哈希去重），为后续 YOLO 迭代训练提供真实截图数据。
+在 iPhone-use 新增「iPhone 微信自动采集」脚本：通过 iPhone-use 现有 HTTP API 自动遍历微信会话、进入聊天页、原分辨率截取 iPhone 11 Pro（iPhone-use/CMIO 采集输出 1126×2436；标称 1125×2436）浅色模式微信聊天截图并落盘到 `wechat-yolo-training/pool/raw/`（哈希去重），为后续 YOLO 迭代训练提供真实截图数据。
 
 参考 MHXY 的微信自动采集逻辑：`UnreadChatCollector.cs`（遍历会话 → 进聊天 → 滚动 → 截屏 → 返回）、`ContactBlocklist.cs`（排除词）、`CollectScopeMode.cs`（采集范围）、`WeChatHomeNavigator.cs` / `SecondaryPageClassifier.cs` / `ForegroundApp.cs` / `TopBarTitleExtractor.cs`（页面识别、防误入小程序/文章页、首页导航、标题校验）。
 
@@ -10,7 +10,7 @@
 
 - 新增 Python 脚本 `scripts/collect_wechat.py`（仅 Python 标准库，无第三方依赖），调用 iPhone-use 现有 HTTP API（默认 `http://127.0.0.1:7390`，`IPHONE_USE_PORT` 可改）：
   - `GET /devices` 选设备
-  - `GET /screenshot`（不带 maxEdge → 1125×2436 原图，响应头有 X-Screen-Width/Height）
+  - `GET /screenshot`（不带 maxEdge → 1126×2436 原图，响应头有 X-Screen-Width/Height）
   - `GET /ocr` → 文本 + 坐标（页面识别、会话行解析）
   - `POST /tap`、`/swipe`、`/home`、`/launch_app`、`/get_foreground_app`、`/act`
 - **不改 Swift 代码**、**不新增 HTTP 端点**、**不做 MCP tool**（当前只是采集，无 Agent 调用需求）
@@ -22,7 +22,7 @@
 - 归位到聊天列表（从任意状态恢复：必要时 `/home` 后重开微信 / 逐级返回 / 点底部「微信」tab）
 - 识别聊天列表中的会话行（昵称、摘要、点击点）并按采集范围筛选（默认 `scope=all` 遍历全部会话；预留 `unread` 只采未读）
 - 命中屏蔽词的会话跳过；其余进入会话
-- 进入聊天页后截原图 1125×2436（不缩放、不裁剪），滚动继续截，直到达到每会话上限或无新内容
+- 进入聊天页后截原图 1126×2436（不缩放、不裁剪），滚动继续截，直到达到每会话上限或无新内容
 - 返回聊天列表继续下一个会话；必要时滚动列表寻找更多会话
 - 输出采集报告/日志：进入的会话、跳过原因、失败原因、采集数量
 
@@ -35,7 +35,7 @@
 ## 落盘与去重
 
 - 输出目录默认 `../wechat-yolo-training/pool/raw/`（相对 iPhone-use 仓库根；可配）
-- 原分辨率 1125×2436 图片落盘；文件命名带时间/序号避免覆盖
+- 原分辨率 1126×2436 图片落盘；文件命名带时间/序号避免覆盖
 - 内容哈希去重（md5 或等效）：与输出目录已有图重复则跳过
 - 单次运行数量上限（默认 30）与每会话屏数（默认 3）可配
 
@@ -75,8 +75,8 @@
 # 验收示例
 
 - 脚本仅用 Python 标准库运行（`python3 scripts/collect_wechat.py --device <udid> --limit 30 --out <dir>`），可通过现有 HTTP API 完成一次自动采集
-- 一次运行（默认上限 30 张）产出 ≥30 张 1125×2436 浅色模式微信聊天截图到输出目录
-- 采集到的图片分辨率为 1125×2436（iPhone 11 Pro 原图，无缩放无裁剪）
+- 一次运行（默认上限 30 张）产出 ≥30 张 1126×2436 浅色模式微信聊天截图到输出目录
+- 采集到的图片分辨率为 1126×2436（iPhone 11 Pro 经 iPhone-use CMIO 采集的原始分辨率，无缩放无裁剪）
 - 命中屏蔽词（公众号/服务号/订阅号/小程序/视频号/收藏/文件传输助手/微信团队/腾讯新闻）的会话不会产出截图
 - 误入非聊天页（小程序/文章/朋友圈/搜索）时能识别并自动返回聊天列表继续采集
 - 相同画面重复截图被哈希去重，输出目录无重复文件
