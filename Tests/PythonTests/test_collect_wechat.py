@@ -256,6 +256,22 @@ class CollectWechatHelpers(unittest.TestCase):
             for points in api.swipes:
                 self.assertLess(points[0][1], points[1][1])  # 下滑：y 变大
 
+    # ---------- 会话名去重 ----------
+
+    def test_chat_dedupe_key_ignores_truncation_variants(self):
+        variants = [
+            "广东新花电子@ZYQ9..Q",
+            "广东新花电子@ZYQ9⋯",
+            "广东新花电子@ZYQ9...",
+            "广东新花电子 @ZYQ9..",
+        ]
+        keys = {self.m.chat_dedupe_key(v) for v in variants}
+        self.assertEqual(keys, {"广东新花电子@ZYQ9"})
+        self.assertTrue(self.m.chat_names_equivalent("广东新花电子@ZYQ9..Q", "广东新花电子@ZYQ9⋯"))
+        # 未截断的不同会话不应被合并
+        self.assertNotEqual(self.m.chat_dedupe_key("无限网络宛宛◎无限软件"),
+                            self.m.chat_dedupe_key("无限网络宛宛®无限软件"))
+
     # ---------- PNG 亮度 ----------
 
     def test_png_brightness_light(self):

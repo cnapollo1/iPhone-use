@@ -123,6 +123,23 @@ def _clean_title(text: str) -> str:
     return strip_ellipsis(text)
 
 
+def chat_dedupe_key(name: str) -> str:
+    """会话名归一化 key：截掉列表里的截断省略号及其后噪声，避免 OCR 差异导致重复进入同一会话。"""
+    s = normalize_text(name)
+    for ell in ("…", "⋯", "..."):
+        s = s.replace(ell, "..")
+    idx = s.find("..")
+    if idx >= 0:
+        s = s[:idx]
+    return s.rstrip(".·")
+
+
+def chat_names_equivalent(a: str, b: str) -> bool:
+    """两个列表会话名是否应视为同一会话（兼容截断省略号 OCR 抖动）。"""
+    ka, kb = chat_dedupe_key(a), chat_dedupe_key(b)
+    return bool(ka) and ka == kb
+
+
 def is_blocked_contact(name: str, summary: str | None) -> str | None:
     """会话是否命中屏蔽词。
 
@@ -708,11 +725,11 @@ class WeChatCollector:
 
             candidate: ChatRow | None = None
             for row in rows:
-                if row.name in self.processed:
+                if chat_dedupe_key(row.name) in self.processed:
                     continue
                 blocked = is_blocked_contact(row.name, row.summary)
                 if blocked:
-                    self.processed.add(row.name)
+                    self.processed.add(chat_dedupe_key(row.name))
                     self.stats.chats.append({
                         "name": row.name, "status": "skipped_blocked",
                         "reason": f"batchlist:{blocked}",
@@ -752,7 +769,7 @@ class WeChatCollector:
                 consecutive_empty_scrolls = 0
 
             last_list_hash = hashlib.md5(capture.png).hexdigest()
-            self.processed.add(candidate.name)
+            self.processed.add(chat_dedupe_key(candidate.name))
             self.log(f"进入会话: {candidate.name}")
 
             # 点击该会话行
